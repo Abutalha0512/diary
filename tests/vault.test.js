@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as V from '../js/vault.js';
+import { toB64 } from '../js/bytes.js';
 
 const FAST = 1000;
 
@@ -16,7 +17,7 @@ test('opens with the right secret only', async () => {
 test('the stored record gives nothing away', async () => {
   const { master, vault } = await V.createVault();
   const locked = await V.setLock(vault, master, 'password', 'correct horse', FAST);
-  const raw = V.toB64(await crypto.subtle.exportKey('raw', master));
+  const raw = toB64(await crypto.subtle.exportKey('raw', master));
   assert.ok(!JSON.stringify(locked).includes(raw));
   assert.ok(!JSON.stringify(locked).includes('correct horse'));
 });

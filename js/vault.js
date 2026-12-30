@@ -5,18 +5,12 @@
 // Changing the lock rewraps the key and leaves every page as it was.
 
 import { native } from './native.js';
+import { toB64, fromB64 } from './bytes.js';
 
 const ROUNDS = 600_000;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-export const toB64 = (buf) => {
-  const b = new Uint8Array(buf);
-  let s = '';
-  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-  return btoa(s);
-};
-export const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 export const random = (n) => crypto.getRandomValues(new Uint8Array(n));
 export const newId = () => [...random(12)].map((b) => b.toString(16).padStart(2, '0')).join('');
 

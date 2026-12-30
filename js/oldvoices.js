@@ -1,6 +1,6 @@
 // Bringing in voice notes recorded before the diary: finding their real date, and asking before adding.
 import { h, card, dayKey, fromKey, clock } from './ui.js';
-import { length, peaks } from './voice.js';
+import { duration, length, peaks } from './voice.js';
 
 /* ---- When was it recorded? (no DOM, tested on its own) ---- */
 
@@ -58,20 +58,6 @@ export const plainName = (file) => file.replace(/\.[a-z0-9]{2,5}$/i, '').trim().
 
 const TYPES = { m4a: 'audio/mp4', mp4: 'audio/mp4', aac: 'audio/aac', mp3: 'audio/mpeg', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', wav: 'audio/wav', webm: 'audio/webm', flac: 'audio/flac', amr: 'audio/amr', '3gp': 'audio/3gpp' };
 export const typeOf = (name, given) => TYPES[name.split('.').pop().toLowerCase()] || (/^audio\/[\w.-]+$/.test(given) ? given : 'audio/mpeg');
-
-/** How long it plays, or null when this device cannot play it. */
-async function duration(blob) {
-  const url = URL.createObjectURL(blob);
-  try {
-    const a = new Audio();
-    a.preload = 'metadata';
-    await new Promise((ok, no) => { a.onloadedmetadata = ok; a.onerror = no; setTimeout(no, 8000); a.src = url; });
-    if (a.duration === Infinity) {
-      await new Promise((ok) => { a.ondurationchange = () => a.duration !== Infinity && ok(); setTimeout(ok, 3000); a.currentTime = 1e7; });
-    }
-    return Number.isFinite(a.duration) && a.duration > 0 ? a.duration : null;
-  } catch { return null; } finally { URL.revokeObjectURL(url); }
-}
 
 /** The shape of the sound. Very long notes get an even row instead, to spare the memory. */
 async function shapeOf(bytes, secs) {

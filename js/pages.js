@@ -199,7 +199,7 @@ function keeping(app) {
           h('button.plain', { type: 'button', onclick: () => app.oldVoices() }, 'Choose files'))),
       h('section', h('h3', 'If you delete the app'),
         h('p.small', app.native
-          ? 'Android asks whether to keep the app’s data. Tick that box, and your pages are here when you install the diary again. For extra safety, keep a copy outside the app too.'
+          ? 'Android can keep your diary for next time: tick the box it shows you. Some phones skip that question, so keep a copy outside the app too.'
           : 'Your pages can go with it, and clearing this browser’s data deletes them. Save a backup first.'),
         app.native ? toggle('Keep a copy in Downloads', s.copy, (on) => app.toggleCopy(on)) : null,
         app.native ? h('p.small', 'Encrypted, and refreshed whenever you leave the diary.') : null),

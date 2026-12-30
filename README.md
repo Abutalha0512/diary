@@ -17,7 +17,7 @@ npm test
 
 ## The Android app
 
-`android/` wraps the same files in a small app (Android 10 or newer). It has no internet permission, so nothing can leave the phone through it.
+`android/` wraps the same files in a small app (Android 10 or newer). It has no internet permission, so nothing can leave the phone through it. Pages, photos and voice notes are kept in the app's own database, because Android may clear a web view's storage when the phone is nearly full.
 
 ```sh
 cd android

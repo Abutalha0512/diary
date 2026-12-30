@@ -17,6 +17,20 @@ export function peaks(samples, bars = BARS) {
   });
 }
 
+/** How long it plays, or null when this device cannot play it. */
+export async function duration(blob) {
+  const url = URL.createObjectURL(blob);
+  try {
+    const a = new Audio();
+    a.preload = 'metadata';
+    await new Promise((ok, no) => { a.onloadedmetadata = ok; a.onerror = no; setTimeout(no, 8000); a.src = url; });
+    if (a.duration === Infinity) {
+      await new Promise((ok) => { a.ondurationchange = () => a.duration !== Infinity && ok(); setTimeout(ok, 3000); a.currentTime = 1e7; });
+    }
+    return Number.isFinite(a.duration) && a.duration > 0 ? a.duration : null;
+  } catch { return null; } finally { URL.revokeObjectURL(url); }
+}
+
 let awake = null;
 async function stayAwake(on) {
   if (native) { native.awake(on); return; }
@@ -28,7 +42,7 @@ export async function record({ ontick, onfull }) {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
   const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported(t));
   const rec = new MediaRecorder(stream, { mimeType: type, audioBitsPerSecond: 40_000 });
-  const ctx = new AudioContext();
+  const ctx = new AudioContext({ sinkId: { type: 'none' } }); // only for the moving bars: it never needs the speaker
   const ear = ctx.createAnalyser();
   ear.fftSize = 1024;
   ctx.createMediaStreamSource(stream).connect(ear);
@@ -55,11 +69,14 @@ export async function record({ ontick, onfull }) {
   const end = () => (ended ||= new Promise((resolve) => {
     const s = secs();
     clearInterval(timer);
-    const finish = () => {
+    const finish = async () => {
       stream.getTracks().forEach((t) => t.stop());
       ctx.close().catch(() => {});
       stayAwake(false);
-      resolve({ secs: s, type: (rec.mimeType || type || 'audio/webm').split(';')[0], peaks: peaks(loud), blob: new Blob(parts) });
+      const kind = (rec.mimeType || type || 'audio/webm').split(';')[0];
+      const blob = new Blob(parts, { type: kind });
+      const real = blob.size ? await duration(blob) : null;
+      resolve({ secs: real ?? s, type: kind, peaks: peaks(loud), blob });
     };
     if (rec.state === 'inactive') finish(); else { rec.onstop = finish; rec.stop(); }
   }));

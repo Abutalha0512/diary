@@ -11,6 +11,7 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.DocumentsContract;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -47,6 +48,7 @@ public class DiaryActivity extends Activity {
     private WebView web;
     private FrameLayout root;
     private Voices voices;
+    private Shelf shelf;
     private int top, bottom;
 
     @Override
@@ -63,6 +65,7 @@ public class DiaryActivity extends Activity {
         }
 
         voices = new Voices(this);
+        shelf = new Shelf(this);
         root = new FrameLayout(this);
         root.setOnApplyWindowInsetsListener((v, in) -> { fit(in); return Build.VERSION.SDK_INT >= 30 ? WindowInsets.CONSUMED : in.consumeSystemWindowInsets(); });
         setContentView(root);
@@ -82,9 +85,10 @@ public class DiaryActivity extends Activity {
         s.setTextZoom(100); // the writing has to sit on the ruled lines
         web.setWebViewClient(new Pages());
         web.setWebChromeClient(new Asks());
-        web.addJavascriptInterface(new Bridge(this, voices), "DiaryApp");
+        web.addJavascriptInterface(new Bridge(this, voices, shelf), "DiaryApp");
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        web.requestFocus(); // the page may not listen to the microphone before it has focus
         web.loadUrl(HOME);
     }
 
@@ -153,6 +157,7 @@ public class DiaryActivity extends Activity {
     protected void onDestroy() {
         super.onDestroy();
         web.destroy();
+        shelf.close();
     }
 
     /* ---- Asking for permissions, and for files ---- */
@@ -208,9 +213,11 @@ public class DiaryActivity extends Activity {
         public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> then, FileChooserParams p) {
             String[] accept = p.getAcceptTypes();
             boolean pictures = accept.length > 0 && accept[0].startsWith("image/");
-            Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType(pictures ? "image/*" : "*/*") // backups are not always labelled as JSON
-                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+            Intent i = pictures
+                    ? new Intent(Intent.ACTION_GET_CONTENT).setType("image/*")
+                    : new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*") // backups are not always labelled as JSON
+                            .putExtra(DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download/Diary"));
+            i.addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
             choose(i, (data) -> then.onReceiveValue(data == null ? null : uris(data).toArray(new Uri[0])));
             return true;
         }
@@ -226,11 +233,18 @@ public class DiaryActivity extends Activity {
             if (HOST.equals(u.getHost()) && !path.contains("..")) {
                 try {
                     if (path.startsWith("voice/")) return reply("application/octet-stream", voices.open(path.substring(6)));
+                    if (path.startsWith("kept/")) return reply("application/json", kept(u.getPathSegments()));
                     InputStream in = getAssets().open("www/" + path);
                     return reply(TYPES.getOrDefault(path.substring(path.lastIndexOf('.') + 1), "application/octet-stream"), in);
                 } catch (IOException | SecurityException e) { /* answered below */ }
             }
             return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", Map.of(), null);
+        }
+
+        /** kept/entries, kept/entries/names, kept/entries/one/the-name */
+        private InputStream kept(List<String> at) throws IOException {
+            if (at.size() == 4 && at.get(2).equals("one")) return shelf.one(at.get(1), at.get(3));
+            return at.size() == 3 ? shelf.names(at.get(1)) : shelf.all(at.get(1));
         }
 
         private WebResourceResponse reply(String type, InputStream in) {

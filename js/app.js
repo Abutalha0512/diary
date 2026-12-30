@@ -400,6 +400,7 @@ function stopVoice(keep = true) {
     };
     try {
       if (keep && blob.size) await add();
+      else if (keep) toast('The microphone gave no sound, so there is nothing to keep.', null, 6000);
       else if (note.secs > 2) toast('Recording thrown away', { label: 'Undo', run: () => add().catch(cannotSave) });
     } catch { cannotSave(); }
     w.rec = w.ending = null;
@@ -460,9 +461,17 @@ async function addOld(items) {
 }
 
 /** Asked once, when the diary is new on a phone. */
-async function askOldVoices() {
-  if (!native || (await store.get('meta', 'askedVoices')) || !app.master) return;
-  await store.setMeta('askedVoices', true);
+async function firstQuestions() {
+  if (!native || (await store.get('meta', 'asked')) || !app.master) return;
+  await store.setMeta('asked', true);
+  const copy = app.settings.copy || (await card((close) => [
+    h('h2', 'If you delete the app'),
+    h('p', 'Android can keep your diary for next time: tick the box it shows you. Some phones skip that question, so the diary can also keep one encrypted copy in Downloads. It opens with your lock.'),
+    h('div.stack', h('button.solid', { type: 'button', onclick: () => close(true) }, 'Keep a copy in Downloads'),
+      h('button.link', { type: 'button', onclick: () => close() }, 'Not now')),
+  ]));
+  if (copy && !app.settings.copy) { await app.toggleCopy(true); rebind(); }
+  if (!app.master) return;
   const yes = await card((close) => [
     h('h2', 'Older voice notes?'),
     h('p', 'If you have recordings on this phone, the diary can look for them and put each one on its own date. You choose which to add.'),
@@ -556,7 +565,7 @@ app.enter = async () => {
   tabs();
   await opening;
   if (lost) toast(`${lost} ${lost === 1 ? 'page' : 'pages'} couldn’t be read.`);
-  else askOldVoices();
+  else firstQuestions();
   readyWords();
   if (!lost) sweep();
 };
@@ -576,7 +585,7 @@ async function readyWords() {
 /** Photos whose page is gone are thrown away. */
 async function sweep() {
   const used = usedMedia();
-  const kept = (await store.all('photos')).map((p) => p.id).filter((id) => !used.has(id));
+  const kept = (await store.names('photos')).filter((id) => !used.has(id));
   if (kept.length && !app.writing) await store.write(['photos'], ({ photos }) => kept.forEach((id) => photos.delete(id)));
 }
 
@@ -664,13 +673,12 @@ app.newRecovery = async () => {
 app.backup = async () => {
   try {
     const blob = await pack(app.vault, usedMedia());
-    const name = `diary-${dayKey()}.json`;
+    const name = `diary-${dayKey()}`;
     if (native) {
-      await native.save(name, blob);
-      toast(`Saved in Downloads, Diary folder: ${name}`, null, 6000);
+      toast(`Saved in Downloads, Diary folder: ${await native.save(name, blob)}`, null, 6000);
     } else {
       const url = URL.createObjectURL(blob);
-      h('a', { href: url, download: name }).click();
+      h('a', { href: url, download: `${name}.json` }).click();
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     }
     app.set({ backedUp: dayKey() });
@@ -681,7 +689,7 @@ app.backup = async () => {
 };
 
 /* In the Android app, one encrypted copy can be kept fresh in Downloads. It outlives the app. */
-let copying = null;
+let copying = null, copyName = '';
 function changed() {
   if (native && app.settings.copy) store.setMeta('copyDue', V.newId()).catch(() => {});
 }
@@ -690,7 +698,7 @@ async function keepCopy() {
   copying = (async () => {
     const due = await store.get('meta', 'copyDue');
     if (!due) return;
-    await native.save('diary-copy.json', await pack(app.vault, app.master ? usedMedia() : null));
+    copyName = await native.save('diary-copy', await pack(app.vault, app.master ? usedMedia() : null));
     if ((await store.get('meta', 'copyDue')) === due) await store.setMeta('copyDue', false); // nothing changed meanwhile
   })();
   try { await copying; return true; } catch { return false; } finally { copying = null; }
@@ -699,7 +707,7 @@ app.toggleCopy = async (copy) => {
   app.set({ copy });
   if (!copy) return false;
   changed();
-  if (await keepCopy()) { toast('A copy is in Downloads, Diary folder: diary-copy.json', null, 6000); return true; }
+  if (await keepCopy()) { toast(`A copy is in Downloads, Diary folder: ${copyName}`, null, 6000); return true; }
   app.set({ copy: false });
   toast('The copy couldn’t be saved.');
   return false;

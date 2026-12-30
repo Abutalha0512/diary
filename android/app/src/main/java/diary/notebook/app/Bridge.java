@@ -11,6 +11,7 @@ import android.webkit.JavascriptInterface;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.regex.Pattern;
 
 /** What the page may ask of the phone. js/native.js is the other end. */
 class Bridge {
@@ -20,10 +21,12 @@ class Bridge {
     private final DiaryActivity app;
     private final Voices voices;
     private final Finger finger;
+    private final Shelf shelf;
     private Uri file;
     private OutputStream out;
 
-    Bridge(DiaryActivity app, Voices voices) {
+    Bridge(DiaryActivity app, Voices voices, Shelf shelf) {
+        this.shelf = shelf;
         this.app = app;
         this.voices = voices;
         this.finger = new Finger(app);
@@ -36,6 +39,12 @@ class Bridge {
     @JavascriptInterface public void awake(boolean on) { app.runOnUiThread(() -> app.awake(on)); }
     @JavascriptInterface public void findVoices(int id) { app.runOnUiThread(() -> voices.find(id)); }
     @JavascriptInterface public void pickVoices(int id) { app.runOnUiThread(() -> voices.pick(id)); }
+
+    @JavascriptInterface public boolean keepStart() { return shelf.start(); }
+    @JavascriptInterface public void keepPart(String text) { shelf.part(text); }
+    @JavascriptInterface public boolean keepPut(String store, String name) { return shelf.put(store, name); }
+    @JavascriptInterface public boolean keepDelete(String store, String name) { return shelf.delete(store, name); }
+    @JavascriptInterface public boolean keepEnd(boolean keep) { return shelf.end(keep); }
 
     /* A file goes to Downloads/Diary, which stays when the app is deleted. It stays hidden, under
        another name, until it is whole. Only then does it take the place of the one before. */
@@ -60,23 +69,30 @@ class Bridge {
         try { out.write(text.getBytes(StandardCharsets.UTF_8)); return true; } catch (IOException | RuntimeException e) { drop(); return false; }
     }
 
+    /** Returns the name the file ended up with, or nothing when it could not be saved. */
     @JavascriptInterface
-    public synchronized boolean fileEnd(String name) {
-        if (file == null || !name.matches("[\\w-]+\\.json")) { drop(); return false; }
+    public synchronized String fileEnd(String name) {
+        if (file == null || !name.matches("[\\w-]+")) { drop(); return ""; }
         try {
             out.close();
             out = null;
-            String[] same = {name, FOLDER};
-            try (Cursor c = app.getContentResolver().query(DOWNLOADS, new String[]{MediaStore.Downloads._ID}, "_display_name=? AND relative_path=?", same, null)) {
-                while (c != null && c.moveToNext()) app.getContentResolver().delete(ContentUris.withAppendedId(DOWNLOADS, c.getLong(0)), null, null);
+            // An app installed again cannot touch the files of the one before, so its own become "name (1)".
+            Pattern same = Pattern.compile(name + "( \\(\\d+\\))?\\.json");
+            String[] want = {MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME};
+            try (Cursor c = app.getContentResolver().query(DOWNLOADS, want, "relative_path=?", new String[]{FOLDER}, null)) {
+                while (c != null && c.moveToNext()) {
+                    if (same.matcher(c.getString(1)).matches()) app.getContentResolver().delete(ContentUris.withAppendedId(DOWNLOADS, c.getLong(0)), null, null);
+                }
             }
             ContentValues v = new ContentValues();
-            v.put(MediaStore.Downloads.DISPLAY_NAME, name);
+            v.put(MediaStore.Downloads.DISPLAY_NAME, name + ".json");
             v.put(MediaStore.Downloads.IS_PENDING, 0);
-            boolean ok = app.getContentResolver().update(file, v, null, null) == 1;
-            file = null;
-            return ok;
-        } catch (IOException | RuntimeException e) { drop(); return false; }
+            app.getContentResolver().update(file, v, null, null);
+            try (Cursor c = app.getContentResolver().query(file, want, null, null, null)) {
+                file = null;
+                return c != null && c.moveToFirst() ? c.getString(1) : "";
+            }
+        } catch (IOException | RuntimeException e) { drop(); return ""; }
     }
 
     private void drop() {
