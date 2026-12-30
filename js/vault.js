@@ -4,6 +4,8 @@
 // stored wrapped, once per way in (pattern / PIN / password, recovery code, fingerprint).
 // Changing the lock rewraps the key and leaves every page as it was.
 
+import { native } from './native.js';
+
 const ROUNDS = 600_000;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -84,11 +86,14 @@ export async function openRecovery(vault, typed) {
   }
 }
 
-/* Fingerprint (or face, or the device's own unlock), through a passkey.
+/* Fingerprint (or face, or the device's own unlock).
+   In the Android app, the phone's secure hardware holds a key that works only after the sensor says yes.
+   In a browser it goes through a passkey.
    The passkey's PRF extension hands back a secret only after the sensor says yes,
    and that secret unwraps the master key. So the check cannot be skipped by editing the page. */
 
 export async function fingerprintAvailable() {
+  if (native) return native.fingerReady();
   try {
     return !!(await window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable());
   } catch {
@@ -113,6 +118,12 @@ async function askPrf(credId, salt) {
 }
 
 export async function setFingerprint(vault, master) {
+  if (native) {
+    const secret = random(32), salt = random(32);
+    const sealed = await native.fingerSeal(toB64(secret));
+    const box = await wrap(master, await keyFromPrf(secret, salt));
+    return { ...vault, ways: { ...vault.ways, finger: { sealed, salt: toB64(salt), ...box } } };
+  }
   const salt = random(32);
   const made = await navigator.credentials.create({
     publicKey: {
@@ -134,6 +145,7 @@ export async function setFingerprint(vault, master) {
 export async function openFingerprint(vault) {
   const way = vault.ways.finger;
   const salt = fromB64(way.salt);
+  if (native) return unwrap(way, await keyFromPrf(fromB64(await native.fingerOpen(way.sealed)), salt));
   return unwrap(way, await keyFromPrf(await askPrf(fromB64(way.cred), salt), salt));
 }
 

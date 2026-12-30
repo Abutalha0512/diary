@@ -167,6 +167,12 @@ export function locked(app, { greet = false } = {}) {
     try {
       await enter(await V.openFingerprint(vault));
     } catch (e) {
+      if (e.name === 'gone') { // fingers were added or removed on this phone, or the app was reinstalled
+        await app.saveVault(V.dropFingerprint(vault));
+        locked(app);
+        toast('Fingerprint needs turning on again in Settings.', null, 6000);
+        return;
+      }
       if (!quiet) say(e.name === 'NotAllowedError' ? `Fingerprint cancelled. ${k.ask}.` : `Fingerprint didn’t work here. ${k.ask}.`);
     }
   };

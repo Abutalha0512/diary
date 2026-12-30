@@ -33,6 +33,9 @@ const LINES = {
   pen: '<path d="M4 20l1-4.500L16.500 4a2.100 2.100 0 0 1 3 3L8 18.500zM14.500 6l3 3"/>',
   lock: '<rect x="5.500" y="11" width="13" height="9" rx="2"/><path d="M8.500 11V8a3.500 3.500 0 0 1 7 0v3"/>',
   finger: '<path d="M6 17c1-2 1.200-3.500 1.200-5a4.800 4.800 0 0 1 9.600 0c0 2-.1 3.500-.5 5M9.700 19.500c.9-2.200 1.200-4.700 1.200-7.500a1.100 1.100 0 0 1 2.200 0c0 3-.3 5.700-1.100 8.200M4.200 13.500A7.800 7.800 0 0 1 17 6M19.200 9.500c.5 1.200.6 2.800.5 4.500M15.500 20c.3-.8.5-1.500.6-2.300"/>',
+  mic: '<rect x="9" y="3.500" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3M9 21h6"/>',
+  play: '<path d="M8 5.500v13l10.500-6.500z" fill="currentColor"/>',
+  pause: '<path d="M8.500 6v12M15.500 6v12" stroke-width="3.600"/>',
   photo: '<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.500"/><path d="M4.500 17l4.500-4 3 2.500 3.500-4 4 4.500"/>',
   list: '<path d="M9.500 7H20M9.500 12H20M9.500 17H20"/><path d="M5 7h.01M5 12h.01M5 17h.01" stroke-width="2.600"/>',
   check: '<rect x="4" y="5" width="14" height="14" rx="3"/><path d="M8 11.500l3 3L20.500 5"/>',
@@ -82,13 +85,6 @@ export function card(fill, { onclose } = {}) {
     d.showModal();
   });
 }
-
-export const confirmCard = (title, text, yes, danger) =>
-  card((close) => [
-    h('h2', title), h('p', text),
-    h('div.row.end', h('button.plain', { type: 'button', onclick: () => close(false) }, 'Cancel'),
-      h(`button.solid${danger ? '.danger' : ''}`, { type: 'button', onclick: () => close(true) }, yes)),
-  ]);
 
 /* Dates are plain 'YYYY-MM-DD' strings in local time throughout. */
 const two = (n) => String(n).padStart(2, '0');

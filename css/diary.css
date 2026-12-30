@@ -8,6 +8,7 @@
    The first set is the notebook: cream ruled paper on a dark, lamp-lit desk.
    Every other cover changes the cloth, the desk and the ribbon, and keeps the notebook. */
 :root{
+  --sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);
   --cloth:#6a4329;--deep:#452a18;--foil:#e0bd84;--end:#d9c39a;--accent:#80471f;
   --desk:#130e0b;--glow:#46301f;--ondesk:#d8c4a4;--tab:rgb(255 236 208/.08);--tabedge:rgb(255 232 198/.2);--ribbon:#c0584c;--go:#e9c27c;
   --paper:#f7f0e0;--ink:#2a221d;--soft:#776554;--key:#ebe0c8;--keyedge:#c8b284;
@@ -15,7 +16,7 @@
   --hair:color-mix(in srgb,var(--ink) 15%,transparent);--shade:46 28 14;--shadow:rgb(0 0 0/.6);
   --script:"Dancing Script","Snell Roundhand",cursive;--serif:"Noto Serif",Georgia,serif;--mono:"Noto Sans Mono",ui-monospace,Menlo,Consolas,monospace;
   --letters:var(--serif);--size:17px;--line:34px;--sit:26px;--left:46px;--right:18px;
-  --top:54px;--foot:78px;--pw:min(100vw - 28px,560px);--ph:calc(var(--vh,100dvh) - var(--top) - var(--foot) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  --top:54px;--foot:78px;--pw:min(100vw - 28px,560px);--ph:calc(var(--vh,100dvh) - var(--top) - var(--foot) - var(--sat) - var(--sab));
   color-scheme:light;
 }
 :root:not([data-cover=letters]){--foil:#fff;--paper:#fffdf6;--ink:#242338;--soft:#676479;--rule:#d3dbea;--ondesk:#3a3850;--tab:rgb(255 255 255/.55);--tabedge:rgb(60 50 90/.16);--shade:36 32 62;--shadow:rgb(70 50 70/.36);--hole:color-mix(in srgb,var(--desk) 62%,#5a5570);--key:color-mix(in srgb,var(--cloth) 13%,var(--paper));--keyedge:color-mix(in srgb,var(--cloth) 42%,var(--paper));--go:var(--ribbon)}
@@ -85,7 +86,7 @@ input:not([type=checkbox]):focus{outline:2.5px solid var(--accent);outline-offse
 @keyframes sway{from{transform:rotate(-2.2deg)}to{transform:rotate(2.6deg) translate(-1.2%,1.4%)}}
 
 /* ---- The book ---- */
-#stage{display:grid;place-items:center;padding-top:calc(var(--top) + env(safe-area-inset-top));perspective:1700px;perspective-origin:50% 42%;min-height:0}
+#stage{display:grid;place-items:center;padding-top:calc(var(--top) + var(--sat));perspective:1700px;perspective-origin:50% 42%;min-height:0}
 /* Depth exists only while something moves: at rest the book is flat, which keeps taps exact and phones cool. */
 #book{position:relative;isolation:isolate;width:var(--pw);height:var(--ph);transition:transform 1.15s cubic-bezier(.45,.05,.2,1)}
 .board,.cover{position:absolute;inset:-6px -7px -6px -5px;border-radius:5px 17px 17px 5px}
@@ -306,6 +307,47 @@ input:not([type=checkbox]):focus{outline:2.5px solid var(--accent);outline-offse
 .start{flex:1;display:grid;place-content:center;gap:8px;text-align:center;font:500 31px/var(--line) var(--script);color:var(--soft);padding:0 var(--right) 40px var(--left);text-wrap:balance}
 .start small{font:400 14px var(--mono)}
 
+/* ---- Voice notes: a strip of paper taped to the page ---- */
+.say{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:10px}.say .icon{width:20px;height:20px}
+.empty .scroll{position:relative}.start{position:absolute;inset:0}
+.empty .say{position:absolute;width:auto;margin:0;left:calc(50% + 14px);top:calc(50% + 62px);translate:-50% 0}
+.voices{display:grid;gap:12px;padding:18px calc(var(--right) + 2px) 28px var(--left);cursor:default} /* 68px a strip, so the ruled lines still fit below */
+.voices:empty{display:none}
+.voice{position:relative;display:flex;align-items:center;gap:10px;height:56px;padding:0 14px 0 6px;border-radius:3px;background:var(--slipbg,#fffdf8);box-shadow:0 1px 2px rgb(var(--shade)/.25),0 8px 18px -8px rgb(var(--shade)/.4)}
+.voice::before{content:"";position:absolute;left:50%;top:-10px;width:62px;height:19px;transform:translateX(-50%) rotate(-2deg);background:var(--tape);border-inline:1px dashed rgb(150 120 70/.45)}
+[data-light=dark]{--slipbg:#3a2f26}
+.play{flex:none;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:var(--paper);transition:transform .15s}
+.play:active{transform:scale(.93)}.play:disabled{opacity:.4}
+.track{position:relative;flex:1;height:44px}
+.bars{display:flex;align-items:center;gap:2px;height:100%}
+.bars i{flex:1;height:var(--h);max-height:34px;min-height:3px;border-radius:2px;background:var(--keyedge);transition:background .15s}
+.bars .done{background:var(--accent)}
+.track input[type=range]{position:absolute;inset:0;width:100%;min-height:0;height:100%;margin:0;padding:0;opacity:0;cursor:pointer;touch-action:none!important}
+.track:focus-within{outline:2.5px solid var(--accent);outline-offset:2px;border-radius:4px}
+.time{flex:none;min-width:36px;text-align:right;font:400 14px/1 var(--mono);color:var(--soft);font-variant-numeric:tabular-nums}
+.voice .remove{right:-18px;top:-20px}
+.said{display:inline-flex;align-items:center;gap:2px;margin-left:10px}.said .icon{width:15px;height:15px}
+.recorder{width:min(100%,430px);gap:10px;padding-left:6px}
+.recorder .time{color:var(--ink)}.recorder .bars{flex:1;height:44px}.recorder .bars i{background:var(--accent);transition:height .1s}
+.live{flex:none;width:12px;height:12px;border-radius:50%;background:#d2324e;animation:pulse 1.2s ease-in-out infinite alternate}
+@keyframes pulse{to{opacity:.35}}
+.stack{display:grid;gap:8px;margin-top:18px}
+
+/* A name turns the strip into a label with a shorter wave under it */
+.middle{flex:1;display:flex;flex-direction:column;justify-content:center;gap:2px;height:100%}
+.middle .track{flex:none}.named .track{height:26px}.named .title{margin-right:-46px}.named .time{align-self:flex-end;margin-bottom:13px}.named .bars i{max-height:22px}
+.title{display:flex;gap:8px;font:400 13px/1.3 var(--mono);color:var(--soft);white-space:nowrap}
+.title b{font-weight:500;color:var(--ink);overflow:hidden;text-overflow:ellipsis}.title span{flex:none}
+input.title:not([type=checkbox]){min-height:22px;height:22px;padding:0;border-radius:0;background:none;box-shadow:0 1px 0 var(--keyedge);font-size:14px;color:var(--ink)}
+input.title:not([type=checkbox]):focus{outline:0;box-shadow:0 2px 0 var(--accent)}
+.found{max-height:46dvh;overflow-y:auto;margin:10px -6px 0;padding:0 6px;border-block:1px solid var(--hair)}
+.found li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px 10px;padding:9px 0}.found li+li{border-top:1px solid var(--rule)}
+.found label b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.found label span{font:400 13px/1.4 var(--mono);color:var(--soft)}
+.found input[type=date]{grid-column:2/-1;min-height:40px;font:400 14px var(--mono);padding:0 10px;width:auto;justify-self:start}
+.all{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:8px}
+.found [type=checkbox],.all [type=checkbox]{width:24px;height:24px;margin:0;accent-color:var(--accent)}
+.row.wrap{justify-content:flex-start;margin-top:10px;flex-wrap:wrap}
+
 /* ---- Settings ---- */
 .set{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:54px;padding:5px 0;flex-wrap:wrap}
 .set>span{flex:1 0 auto}
@@ -321,8 +363,9 @@ input:not([type=checkbox]):focus{outline:2.5px solid var(--accent);outline-offse
 [data-light=dark] [role=switch]:checked{background:#b98a4c}
 
 /* ---- Below the book ---- */
-#foot{position:relative;height:calc(var(--foot) + env(safe-area-inset-bottom));padding:0 12px env(safe-area-inset-bottom);display:grid;place-items:center;z-index:2}
+#foot{position:relative;height:calc(var(--foot) + var(--sab));padding:0 12px var(--sab);display:grid;place-items:center;z-index:2}
 .turns,.tools{display:flex;align-items:center;justify-content:center;animation:rise .4s both}
+#bar{width:100%;display:grid;place-items:center}
 .turns{gap:8px;width:100%;max-width:560px}
 .nav{padding:0 12px;color:var(--ink);white-space:nowrap;box-shadow:inset 0 0 0 1px var(--keyedge),0 6px 14px -8px var(--shadow)}
 .nav:disabled{color:color-mix(in srgb,var(--ondesk) 48%,transparent);background:var(--tab);box-shadow:inset 0 0 0 1px var(--tabedge)}
@@ -341,9 +384,9 @@ input:not([type=checkbox]):focus{outline:2.5px solid var(--accent);outline-offse
 #fix{position:absolute;left:0;right:0;bottom:100%;display:grid;place-items:center;pointer-events:none}
 .fix{pointer-events:auto;display:flex;align-items:center;gap:2px;padding:0 6px 0 15px;margin-bottom:2px;border-radius:7px;background:var(--slip,#2d231b);color:#fff6e6;font-size:15px;box-shadow:0 8px 20px -8px var(--shadow);animation:rise .25s both;max-width:calc(100vw - 24px);overflow-x:auto;white-space:nowrap}
 .fix s{opacity:.65}.fix button{min-height:44px;padding:0 10px;font:600 14px/1 var(--mono);color:#f2c67f}
-#toasts{position:fixed;left:12px;right:12px;bottom:calc(var(--foot) + 8px + env(safe-area-inset-bottom));display:grid;place-items:center;pointer-events:none;z-index:5}
+#toasts{position:fixed;left:12px;right:12px;bottom:calc(var(--foot) + 8px + var(--sab));display:grid;grid-template-columns:minmax(0,1fr);place-items:center;pointer-events:none;z-index:5}
 .toast{pointer-events:auto;display:flex;align-items:center;gap:6px;min-height:46px;padding:9px 18px;border-radius:7px;background:var(--slip,#2d231b);color:#fff6e6;box-shadow:0 12px 28px -10px var(--shadow);animation:rise .3s both;transition:opacity .25s;font-size:15px}
-.toast button{min-height:44px;margin:-9px -10px -9px 4px;padding:0 10px;font:600 14px/1 var(--mono);color:#f2c67f}
+.toast button{flex:none;min-height:44px;margin:-9px -10px -9px 4px;padding:0 10px;font:600 14px/1 var(--mono);color:#f2c67f}
 .gone{opacity:0}
 
 dialog.card{border:0;padding:24px 22px 16px;width:min(100vw - 32px,360px);max-height:calc(100dvh - 32px);border-radius:8px;background:var(--paper);color:var(--ink);box-shadow:0 30px 80px -20px rgb(0 0 0/.5);overflow:auto}
@@ -377,5 +420,6 @@ dialog.photo img{display:block;max-width:calc(100vw - 24px);max-height:calc(100d
   body:has(.writing){--top:14px;--foot:62px}
 }
 @media(max-height:640px){#plate{padding-top:18px;gap:6px}#plate h1{font-size:40px}.padlock{display:none}}
-@media(max-width:359px){.tools button:not(.solid){width:36px}.moods.small button{width:32px}#tabs button{padding:0 9px}.nav{padding:0 9px;font-size:13px}}
+@media(max-width:389px){.tools button:not(.solid){width:36px}.tools .solid{padding:0 11px}}
+@media(max-width:359px){.tools button:not(.solid){width:32px}.moods.small button{width:32px}#tabs button{padding:0 9px}.nav{padding:0 9px;font-size:13px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

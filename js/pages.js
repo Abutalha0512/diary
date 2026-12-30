@@ -3,6 +3,7 @@ import { h, icon, MOODS, moodArt, moodWord, dayKey, fromKey, weekday, longDate, 
 import { promptFor } from './prompts.js';
 import { swatches } from './cover.js';
 import { KINDS } from './pads.js';
+import { length } from './voice.js';
 
 export function renderPage(app, page) {
   const n = app.book.pages.indexOf(page) + 1;
@@ -27,6 +28,7 @@ function today(app, page, n) {
         ? h('section', h('h3', 'Written today'), h('ul.toc', now.map((e) => row(app, e, false))))
         : h('section', h('h3', 'How is today?'), h('div.moods', MOODS.map((m) =>
           h('button', { type: 'button', onclick: () => app.write(null, { mood: m.id }) }, moodArt(m.id), h('span', m.word))))),
+      app.canRecord ? h('button.plain.say', { type: 'button', onclick: () => app.speak() }, icon('mic'), 'Record a voice note') : null,
       calendar(app),
       h('section.lines',
         run > 1 ? h('p', `${run} days in a row.`) : null,
@@ -74,9 +76,10 @@ function calendar(app) {
 
 function row(app, e, dated = true, words = '') {
   const page = app.book.indexOf(e.id) + 1;
+  const said = e.voices.length && e.text ? h('span.said', icon('mic'), length(e.voices.reduce((n, v) => n + v.secs, 0))) : null;
   return h('li', h('button', { type: 'button', onclick: () => app.goTo(e.id) },
     h('span.line', e.mood ? moodArt(e.mood) : h('i.nomood'), h('span.name', e.title), leader(), h('span.num', String(page))),
-    h('span.sub', dated ? shortDate(e.date) : clock(new Date(e.created)), words ? snippet(e, words) : null)));
+    h('span.sub', dated ? shortDate(e.date) : clock(new Date(e.created)), said, words ? snippet(e, words) : null)));
 }
 
 function snippet(e, words) {
@@ -97,7 +100,7 @@ function contents(app, page, n) {
   const top = [...tags].sort((a, b) => b[1] - a[1]).slice(0, 12);
   const draw = () => {
     const words = app.query.trim().toLowerCase();
-    const found = app.list().filter((e) => !words || (words[0] === '#' ? e.tags.some((t) => `#${t}`.startsWith(words)) : e.text.toLowerCase().includes(words) || longDate(e.date).toLowerCase().includes(words))).reverse();
+    const found = app.list().filter((e) => !words || (words[0] === '#' ? e.tags.some((t) => `#${t}`.startsWith(words)) : e.find.includes(words) || longDate(e.date).toLowerCase().includes(words))).reverse();
     const months = new Map();
     for (const e of found) { const m = e.date.slice(0, 7); months.set(m, [...(months.get(m) || []), e]); }
     const chips = top.length ? h('div.tags.noturn', top.map(([t]) => h('button', {
@@ -106,6 +109,7 @@ function contents(app, page, n) {
     list.replaceChildren(...[chips,
       ...[...months].map(([m, es]) => h('section', h('h3', monthName(fromKey(`${m}-01`))), h('ul.toc', es.map((e) => row(app, e, true, words[0] === '#' ? '' : words))))),
       found.length ? null : h('p.none', words ? 'Nothing matches that.' : 'Your pages will be listed here once you write one.'),
+      found.length || words ? null : h('button.plain.say', { type: 'button', onclick: () => app.oldVoices(app.native) }, icon('mic'), 'Add older voice notes'),
     ].filter(Boolean));
   };
   draw();
@@ -123,14 +127,14 @@ function entry(app, page, n) {
       h('header.head',
         h('div.when', h('h2', weekday(e.date)), h('p', `${longDate(e.date)}, ${clock(new Date(e.created))}`)),
         e.mood ? h('span.feel', { role: 'img', ariaLabel: moodWord(e.mood) }, moodArt(e.mood)) : null),
-      body, prints(app, e)),
+      app.voices(e), body, prints(app, e)),
     folio(app, n));
 }
 
 export function prints(app, e, onremove) {
   return h('div.prints', e.photos.map((p, i) => {
     const img = h('img', { alt: `Photo ${i + 1}`, width: p.w, height: p.h, decoding: 'async' });
-    app.photoURL(p.id).then((url) => { if (url) img.src = url; else img.alt = 'This photo could not be opened'; });
+    app.mediaURL(p.id).then((url) => { if (url) img.src = url; else img.alt = 'This photo could not be opened'; });
     return h('figure', { style: `--tilt:${[-1.6, 1.2, -0.7, 1.9][i % 4]}deg` },
       h('button.print', { type: 'button', ariaLabel: `Open photo ${i + 1}`, onclick: (ev) => { ev.stopPropagation(); app.viewPhoto(p); } }, img),
       onremove ? h('button.remove', { type: 'button', ariaLabel: `Remove photo ${i + 1}`, onclick: () => onremove(p.id) }, icon('close')) : null);
@@ -139,7 +143,8 @@ export function prints(app, e, onremove) {
 
 function blank(app, page, n) {
   return h('article.sheet.empty',
-    h('div.scroll', h('button.start', { type: 'button', onclick: () => app.write() }, page.first ? [h('span', promptFor(dayKey())), h('small', 'Tap to write')] : null)),
+    h('div.scroll', h('button.start', { type: 'button', onclick: () => app.write() }, page.first ? [h('span', promptFor(dayKey())), h('small', 'Tap to write')] : null),
+      page.first && app.canRecord ? h('button.plain.say', { type: 'button', onclick: () => app.speak() }, icon('mic'), 'Or say it') : null),
     folio(app, n));
 }
 
@@ -184,10 +189,20 @@ function keeping(app) {
     h('header.head', h('h2', 'Safekeeping')),
     h('div.scroll',
       h('section', h('h3', 'Backup'),
-        h('p.small', 'Your diary lives only on this device. Save a copy now and then: the file is encrypted, and opens with the lock you use today.'),
+        h('p.small', 'Your diary lives only on this device. Save a backup now and then: the file is encrypted, and opens with the lock you use today.'),
         h('div.set', h('span', n === 1 ? '1 page' : `${n} pages`), h('button.solid', { type: 'button', onclick: () => app.backup() }, 'Save a backup')),
         h('p.small', { id: 'lastbackup' }, s.backedUp ? `Last saved ${longDate(s.backedUp)}.` : 'No backup saved yet.'),
         h('div.set', h('span', 'Bring pages back'), h('button.plain', { type: 'button', onclick: () => app.restoreInto() }, 'Restore a backup'))),
+      h('section', h('h3', 'Older voice notes'),
+        h('p.small', 'Bring in recordings you already have. Each one goes on the page for its date, with its name.'),
+        h('div.row.wrap', app.native ? h('button.plain', { type: 'button', onclick: () => app.oldVoices(true) }, 'Look for them') : null,
+          h('button.plain', { type: 'button', onclick: () => app.oldVoices() }, 'Choose files'))),
+      h('section', h('h3', 'If you delete the app'),
+        h('p.small', app.native
+          ? 'Android asks whether to keep the app’s data. Tick that box, and your pages are here when you install the diary again. For extra safety, keep a copy outside the app too.'
+          : 'Your pages can go with it, and clearing this browser’s data deletes them. Save a backup first.'),
+        app.native ? toggle('Keep a copy in Downloads', s.copy, (on) => app.toggleCopy(on)) : null,
+        app.native ? h('p.small', 'Encrypted, and refreshed whenever you leave the diary.') : null),
       h('section', h('h3', 'Cover'), h('div.set', h('span', 'Name on the cover'), h('div.field', name))),
       h('section', h('h3', 'Start over'),
         h('div.set', h('span', 'Delete every page'), h('button.plain.danger', { type: 'button', onclick: () => app.erase() }, 'Erase diary')))));

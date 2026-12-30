@@ -8,7 +8,8 @@ const back = (r) => {
   return { id: r.id, iv: fromB64(r.iv), data: fromB64(r.data).buffer };
 };
 
-export async function pack(vault, usedPhotos) {
+/** used: ids of the photos and voice notes to take along, or null for all. */
+export async function pack(vault, used) {
   const [entries, photos, mine] = await Promise.all([store.all('entries'), store.all('photos'), store.get('meta', 'mine')]);
   const { finger, ...ways } = vault.ways; // a fingerprint only means something on its own device
   const head = JSON.stringify({ app: 'diary', v: 1, vault: { ...vault, ways }, mine: mine ? out(mine) : null });
@@ -16,7 +17,7 @@ export async function pack(vault, usedPhotos) {
   const parts = [head.slice(0, -1), ',"entries":['];
   entries.forEach((r, i) => parts.push(i ? ',' : '', JSON.stringify(out(r))));
   parts.push('],"photos":[');
-  photos.filter((r) => usedPhotos.has(r.id)).forEach((r, i) => parts.push(i ? ',' : '', JSON.stringify(out(r))));
+  photos.filter((r) => !used || used.has(r.id)).forEach((r, i) => parts.push(i ? ',' : '', JSON.stringify(out(r))));
   parts.push(']}');
   return new Blob(parts, { type: 'application/json' });
 }
@@ -35,7 +36,7 @@ export async function merge(copy, theirs, ours, have) {
     const e = await openJSON(theirs, r);
     if (have.has(r.id) && have.get(r.id).updated >= e.updated) continue;
     add.entries.push(await sealJSON(ours, r.id, e));
-    for (const p of e.photos || []) {
+    for (const p of [...(e.photos || []), ...(e.voices || [])]) {
       const rec = photos.get(p.id);
       if (rec) add.photos.push(await seal(ours, p.id, await open(theirs, rec)));
     }

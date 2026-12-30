@@ -1,4 +1,4 @@
-import { h, $, icon, MOODS, moodArt, dayKey, toast, card, confirmCard, longDate, briefDate, sleep, calm } from './ui.js';
+import { h, $, icon, MOODS, moodArt, dayKey, toast, card, longDate, briefDate, sleep, calm } from './ui.js';
 import * as V from './vault.js';
 import * as store from './store.js';
 import * as cover from './cover.js';
@@ -8,15 +8,18 @@ import { Editor, fixRow, clean, plainText } from './editor.js';
 import { Corrector } from './words.js';
 import { promptFor } from './prompts.js';
 import { pack, unpack, merge } from './backup.js';
+import { native } from './native.js';
+import { look, review, take } from './oldvoices.js';
+import { record, canRecord, hush, isPlaying, length, strip } from './voice.js';
 
-const DEFAULTS = { cover: 'letters', paper: 'lined', hand: 'book', light: 'light', lockAfter: 60, autocorrect: true, name: '', backedUp: '' };
+const DEFAULTS = { cover: 'letters', paper: 'lined', hand: 'book', light: 'light', lockAfter: 60, autocorrect: true, name: '', backedUp: '', copy: false };
 const IDLE = 5 * 60;
 
 const app = {
   vault: null, master: null, settings: { ...DEFAULTS }, tries: { wrong: 0, until: 0 },
   entries: new Map(), mine: { words: [] }, query: '', month: new Date(), canFinger: false,
   weekStart: (() => { try { const l = new Intl.Locale(navigator.language); return ((l.getWeekInfo?.() ?? l.weekInfo).firstDay) % 7; } catch { return 1; } })(),
-  book: null, writing: null, corrector: null, photoURLs: new Map(),
+  book: null, writing: null, corrector: null, mediaURLs: new Map(), canRecord: canRecord(), native: !!native,
 };
 
 /* ---- Settings and look ---- */
@@ -25,7 +28,9 @@ function dress() {
   const { cover: c, paper, hand, light } = app.settings;
   const dark = light === 'dark' || (light === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   Object.assign(document.documentElement.dataset, { cover: c, paper, hand, light: dark ? 'dark' : 'light' });
-  document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--desk').trim();
+  const desk = getComputedStyle(document.documentElement).getPropertyValue('--desk').trim();
+  document.querySelector('meta[name=theme-color]').content = desk;
+  native?.look(desk, !dark && c !== 'letters');
 }
 
 app.set = (change) => {
@@ -34,7 +39,7 @@ app.set = (change) => {
   store.setMeta('settings', app.settings).catch(cannotSave);
 };
 app.setTries = (t) => { app.tries = t; return store.setMeta('tries', t); };
-app.saveVault = async (vault) => { await store.setMeta('vault', vault); app.vault = vault; };
+app.saveVault = async (vault) => { await store.setMeta('vault', vault); app.vault = vault; changed(); };
 
 const cannotSave = () => toast('This device is out of space, so that wasn’t saved.', null, 9000);
 
@@ -47,13 +52,14 @@ app.list = () => (sorted ||= [...app.entries.values()].sort((a, b) => (a.date < 
 function study(e) {
   e.text = plainText(e.html);
   const first = e.text.split('\n').find((l) => l.trim())?.trim() || '';
-  e.title = first.length > 90 ? `${first.slice(0, 90)}…` : first || (e.photos.length ? (e.photos.length > 1 ? `${e.photos.length} photos` : 'A photo') : 'A day without words');
+  e.title = first.length > 90 ? `${first.slice(0, 90)}…` : first || (e.voices.length ? e.voices[0].name || `A voice note, ${length(e.voices[0].secs)}` : e.photos.length ? (e.photos.length > 1 ? `${e.photos.length} photos` : 'A photo') : 'A day without words');
   e.tags = [...new Set([...e.text.matchAll(/(?:^|\s)#([\p{L}\p{N}_]+)/gu)].map((m) => m[1].toLowerCase()))];
+  e.find = [e.text, ...e.voices.map((v) => v.name || '')].join('\n').toLowerCase();
   sorted = null;
   return e;
 }
 
-const bare = ({ id, date, created, updated, mood, html, photos }) => ({ id, date, created, updated, mood, html, photos });
+const bare = ({ id, date, created, updated, mood, html, photos, voices }) => ({ id, date, created, updated, mood, html, photos, voices });
 const MOOD_IDS = new Set(MOODS.map((m) => m.id));
 
 /** Entries read from storage or a backup are shaped here, so odd data cannot reach the page. */
@@ -62,12 +68,18 @@ function shape(raw, id) {
     id, date: /^\d{4}-\d\d-\d\d$/.test(raw.date) ? raw.date : dayKey(), created: +raw.created || Date.now(), updated: +raw.updated || 0,
     mood: MOOD_IDS.has(raw.mood) ? raw.mood : null, html: clean(String(raw.html || '')),
     photos: (Array.isArray(raw.photos) ? raw.photos : []).map((p) => ({ id: String(p.id), w: +p.w || 4, h: +p.h || 3 })),
+    voices: (Array.isArray(raw.voices) ? raw.voices : []).map((v) => ({
+      id: String(v.id), secs: +v.secs || 1, type: /^audio\/[\w.-]+$/.test(v.type) ? v.type : 'audio/webm',
+      peaks: (Array.isArray(v.peaks) ? v.peaks : []).slice(0, 100).map((n) => Math.max(6, Math.min(100, +n || 6))),
+      ...(v.name ? { name: String(v.name).slice(0, 80) } : {}), ...(+v.at ? { at: +v.at, timed: v.timed !== false } : {}),
+    })),
   });
 }
 
 async function saveEntry(e) {
   const record = await V.sealJSON(app.master, e.id, bare(e));
   await store.write(['entries'], ({ entries }) => entries.put(record));
+  changed();
 }
 
 async function saveMine() {
@@ -101,24 +113,38 @@ function rebind(key = app.book.visible()[0]?.key) {
 
 app.goTo = async (key) => { await app.finishWriting(); return app.book.go(app.book.indexOf(key)); };
 
-/* ---- Photos ---- */
+/* ---- Photos and voice notes: both are sealed files in the `photos` store ---- */
 
-app.photoURL = async (id) => {
-  if (app.photoURLs.has(id)) return app.photoURLs.get(id);
+app.mediaURL = async (id, type = 'image/jpeg') => {
+  if (app.mediaURLs.has(id)) return app.mediaURLs.get(id);
   const { master } = app;
   const url = (async () => {
     try {
       const record = await store.get('photos', id);
       const bytes = await V.open(master, record);
-      return app.master ? URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })) : null;
+      return app.master ? URL.createObjectURL(new Blob([bytes], { type })) : null;
     } catch { return null; }
   })();
-  app.photoURLs.set(id, url);
+  app.mediaURLs.set(id, url);
   return url;
 };
 
+async function keepMedia(bytes) {
+  const id = V.newId();
+  const sealed = await V.seal(app.master, id, bytes);
+  await store.write(['photos'], ({ photos }) => photos.put(sealed));
+  return id;
+}
+
+const usedMedia = () => new Set(app.list().flatMap((e) => [...e.photos, ...e.voices].map((m) => m.id)));
+
+app.voices = (e, change) => h('div.voices', e.voices.map((v) => strip(v, () => app.mediaURL(v.id, v.type), change && {
+  onremove: (id) => { e.voices = e.voices.filter((x) => x.id !== id); change(true); },
+  onname: (name) => { if (name) v.name = name; else delete v.name; change(false); },
+})));
+
 app.viewPhoto = async (p) => {
-  const url = await app.photoURL(p.id);
+  const url = await app.mediaURL(p.id);
   if (!url) return;
   card((close) => h('button.full', { type: 'button', ariaLabel: 'Close photo', onclick: () => close() }, h('img', { src: url, alt: '' })));
   document.querySelector('dialog.card:last-of-type').classList.add('photo');
@@ -156,7 +182,7 @@ app.write = async (id = null, { date = dayKey(), mood = null, caret = null } = {
   let e = app.entries.get(id);
   if (!e) {
     const now = Date.now();
-    e = study({ id: V.newId(), date, created: now, updated: now, mood, html: '', photos: [], fresh: true });
+    e = study({ id: V.newId(), date, created: now, updated: now, mood, html: '', photos: [], voices: [], fresh: true });
     app.entries.set(e.id, e);
     sorted = null;
     const { book } = app;
@@ -176,6 +202,9 @@ app.write = async (id = null, { date = dayKey(), mood = null, caret = null } = {
   }
   begin(e, caret);
 };
+
+/** A new page that starts with talking instead of typing. */
+app.speak = async () => { await app.write(); await startVoice(); };
 
 function begin(e, caret) {
   const sheet = live(e.id);
@@ -221,6 +250,8 @@ function begin(e, caret) {
     h('button.round', { type: 'button', ariaLabel: 'Delete this page', onclick: () => app.remove(e.id) }, icon('trash')));
   w.showPhotos = () => sheet.querySelector('.prints').replaceWith(prints(app, e, (pid) => { e.photos = e.photos.filter((p) => p.id !== pid); w.showPhotos(); mark(); }));
   w.showPhotos();
+  w.showVoices = () => sheet.querySelector('.voices').replaceWith(app.voices(e, (redraw) => { if (redraw) w.showVoices(); mark(); }));
+  w.showVoices();
 
   bar();
   if (caret) { body.focus({ preventScroll: true }); const s = getSelection(); s.removeAllRanges(); s.addRange(caret); } else w.editor.focusEnd();
@@ -245,11 +276,12 @@ function saveNow() {
   return w.saving;
 }
 
-const isEmpty = (e) => !e.text && !e.photos.length && !e.mood;
+const isEmpty = (e) => !e.text && !e.photos.length && !e.voices.length && !e.mood;
 
 app.finishWriting = async () => {
   const w = app.writing;
   if (!w) return;
+  await stopVoice();
   await saveNow();
   await w.saving;
   if (app.writing !== w) return;
@@ -294,6 +326,7 @@ app.remove = async (id) => {
   const e = app.entries.get(id);
   const w = app.writing;
   if (w) {
+    await stopVoice();
     clearTimeout(w.timer);
     e.html = w.editor.html();
     study(e);
@@ -307,6 +340,7 @@ app.remove = async (id) => {
   app.entries.delete(id);
   sorted = null;
   await store.write(['entries'], ({ entries }) => entries.delete(id));
+  changed();
   bind();
   app.book.show(at);
   if (isEmpty(e)) return;
@@ -324,16 +358,127 @@ async function addPhotos() {
   for (const f of files.slice(0, 12)) {
     try {
       const { w: pw, h: ph, bytes } = await readPhoto(f);
-      const id = V.newId();
-      const record = await V.seal(app.master, id, bytes);
-      await store.write(['photos'], ({ photos }) => photos.put(record));
-      w.e.photos.push({ id, w: pw, h: ph });
+      w.e.photos.push({ id: await keepMedia(bytes), w: pw, h: ph });
       w.showPhotos();
       w.mark();
     } catch { failed++; }
   }
   w.sheet.querySelector('.prints')?.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'end' });
   if (failed) toast(failed === 1 ? 'One photo couldn’t be read.' : `${failed} photos couldn’t be read.`);
+}
+
+async function startVoice() {
+  const w = app.writing;
+  if (!w || w.rec) return;
+  hush();
+  w.rec = {};
+  app.graceUntil = Date.now() + 60_000; // the permission question may take us out of view
+  try {
+    w.rec = await record({ ontick: showSound, onfull: () => { stopVoice(); toast('That’s an hour, so the note was kept and stopped.'); } });
+  } catch (e) {
+    w.rec = null;
+    toast(e.name === 'NotAllowedError' ? 'The diary needs your permission to use the microphone.' : e.name === 'NotFoundError' ? 'No microphone found.' : 'Recording couldn’t start.', null, 5000);
+    return;
+  } finally { app.graceUntil = 0; }
+  if (app.writing !== w) { w.rec.end(); return; }
+  w.body.blur();
+  bar();
+}
+
+/** Ends the recording and puts it on the page, or offers it back after throwing it away. */
+function stopVoice(keep = true) {
+  const w = app.writing;
+  if (!w?.rec?.end) return null;
+  return (w.ending ||= (async () => {
+    const { blob, ...note } = await w.rec.end();
+    const add = async () => {
+      if (app.writing !== w) return;
+      w.e.voices.push({ id: await keepMedia(await blob.arrayBuffer()), at: Date.now() - note.secs * 1000, timed: true, ...note });
+      w.showVoices();
+      w.mark();
+      w.sheet.querySelector('.voices')?.lastChild.scrollIntoView({ block: 'nearest' });
+    };
+    try {
+      if (keep && blob.size) await add();
+      else if (note.secs > 2) toast('Recording thrown away', { label: 'Undo', run: () => add().catch(cannotSave) });
+    } catch { cannotSave(); }
+    w.rec = w.ending = null;
+    if (app.writing === w) bar();
+  })());
+}
+
+/** Voice notes from before the diary. find: let the Android app look for them; otherwise the owner picks files. */
+app.oldVoices = async (find = false) => {
+  let files;
+  try {
+    app.graceUntil = Date.now() + 3 * 60_000;
+    if (native) files = await (find ? native.findVoices() : native.pickVoices());
+    else files = (await pick('audio/*,.opus,.m4a,.ogg,.amr', true)).map((f) => ({ name: f.name, type: f.type, modified: f.lastModified, size: f.size, read: async () => f }));
+  } catch (e) {
+    if (e.name === 'denied') toast('Without permission to see audio, you can still choose the files yourself.', { label: 'Choose', run: () => app.oldVoices() });
+    return;
+  } finally { app.graceUntil = Date.now() + 2000; }
+  if (!app.master) return;
+  if (!files.length) {
+    if (find) toast('No recordings found in the usual places.', { label: 'Choose files', run: () => app.oldVoices() });
+    return;
+  }
+  if (files.length > 3) toast(`Reading ${files.length} voice notes…`, null, 60_000);
+  const here = new Set(app.list().flatMap((e) => e.voices.map((v) => `${v.name}|${Math.round(v.secs)}`)));
+  const found = await look(files, (i) => here.has(`${i.title}|${Math.round(i.secs)}`));
+  $('toasts').replaceChildren();
+  const chosen = app.master && (await review(found));
+  if (chosen?.length) await addOld(chosen);
+};
+
+async function addOld(items) {
+  await app.finishWriting();
+  let added = 0, last = null;
+  for (const item of items.sort((a, b) => a.at - b.at)) {
+    if (!app.master) return;
+    if (items.length > 1) toast(`Adding ${added + 1} of ${items.length}…`, null, 60_000);
+    try {
+      touched();
+      const { bytes, note } = await take(item);
+      const id = await keepMedia(bytes);
+      const date = dayKey(new Date(item.at));
+      let e = app.list().find((x) => x.date === date);
+      if (!e) {
+        e = study({ id: V.newId(), date, created: item.at, updated: 0, mood: null, html: '', photos: [], voices: [] });
+        app.entries.set(e.id, e);
+      }
+      e.voices.push({ id, ...note });
+      e.updated = Date.now();
+      await saveEntry(study(e));
+      added++;
+      last = e.id;
+    } catch { /* counted below */ }
+  }
+  const lost = items.length - added;
+  rebind(added === 1 ? last : 'contents');
+  toast(`${added} voice ${added === 1 ? 'note' : 'notes'} added${lost ? `, ${lost} couldn’t be read` : ''}`, null, 5000);
+}
+
+/** Asked once, when the diary is new on a phone. */
+async function askOldVoices() {
+  if (!native || (await store.get('meta', 'askedVoices')) || !app.master) return;
+  await store.setMeta('askedVoices', true);
+  const yes = await card((close) => [
+    h('h2', 'Older voice notes?'),
+    h('p', 'If you have recordings on this phone, the diary can look for them and put each one on its own date. You choose which to add.'),
+    h('div.stack', h('button.solid', { type: 'button', onclick: () => close('find') }, 'Look for them'),
+      h('button.plain', { type: 'button', onclick: () => close('pick') }, 'Choose files myself'),
+      h('button.link', { type: 'button', onclick: () => close() }, 'Not now')),
+  ]);
+  if (yes) app.oldVoices(yes === 'find');
+}
+
+function showSound(secs, loud) {
+  const row = $('bar').querySelector('.recorder');
+  if (!row) return;
+  row.querySelector('.time').textContent = length(secs);
+  const now = loud.slice(-32);
+  row.querySelectorAll('.bars i').forEach((b, i) => b.style.setProperty('--h', `${Math.max(6, Math.min(100, (now[i - 32 + now.length] ?? 0) * 420))}%`));
 }
 
 /* ---- The strip under the book, and the tabs above it ---- */
@@ -347,10 +492,19 @@ const TOOLS = [
 function bar() {
   const el = $('bar');
   if (!app.book.open) { el.replaceChildren(); return; }
+  if (app.writing?.rec) {
+    el.replaceChildren(h('div.tools.recorder',
+      h('button.discard', { type: 'button', ariaLabel: 'Throw this recording away', title: 'Discard', onclick: () => stopVoice(false) }, icon('trash')),
+      h('i.live'), h('span.time', { role: 'timer', ariaLabel: 'Recording' }, '0:00'),
+      h('span.bars', { ariaHidden: 'true' }, [...Array(32)].map(() => h('i', { style: '--h:6%' }))),
+      h('button.solid', { type: 'button', onclick: () => stopVoice() }, 'Keep')));
+    return;
+  }
   if (app.writing) {
     el.replaceChildren(h('div.tools',
       TOOLS.map(([id, name, face]) => h('button', { type: 'button', 'data-tool': id, ariaLabel: name, title: name, ariaPressed: 'false', onpointerdown: hold, onclick: () => app.writing?.editor.format(id) }, face())),
       h('button', { type: 'button', ariaLabel: 'Add photos', title: 'Add photos', onclick: addPhotos }, icon('photo')),
+      app.canRecord ? h('button', { type: 'button', ariaLabel: 'Record a voice note', title: 'Record a voice note', onclick: startVoice }, icon('mic')) : null,
       h('button.solid', { type: 'button', onclick: () => app.finishWriting() }, 'Done')));
     tools();
     return;
@@ -402,6 +556,7 @@ app.enter = async () => {
   tabs();
   await opening;
   if (lost) toast(`${lost} ${lost === 1 ? 'page' : 'pages'} couldn’t be read.`);
+  else askOldVoices();
   readyWords();
   if (!lost) sweep();
 };
@@ -420,16 +575,18 @@ async function readyWords() {
 
 /** Photos whose page is gone are thrown away. */
 async function sweep() {
-  const used = new Set(app.list().flatMap((e) => e.photos.map((p) => p.id)));
+  const used = usedMedia();
   const kept = (await store.all('photos')).map((p) => p.id).filter((id) => !used.has(id));
   if (kept.length && !app.writing) await store.write(['photos'], ({ photos }) => kept.forEach((id) => photos.delete(id)));
 }
 
 app.lock = async () => {
   if (!app.master) return;
-  if (app.writing) { await saveNow(); await app.writing?.saving; app.writing?.editor.stop(); }
-  for (const u of app.photoURLs.values()) u.then((url) => url && URL.revokeObjectURL(url));
-  app.photoURLs.clear();
+  hush();
+  if (app.writing) { await stopVoice(); await saveNow(); await app.writing?.saving; app.writing?.editor.stop(); }
+  if (!app.master) return;
+  for (const u of app.mediaURLs.values()) u.then((url) => url && URL.revokeObjectURL(url));
+  app.mediaURLs.clear();
   document.querySelectorAll('dialog').forEach((d) => d.close());
   Object.assign(app, { master: null, writing: null, corrector: null, mine: { words: [] }, query: '' });
   app.entries.clear();
@@ -441,6 +598,7 @@ app.lock = async () => {
   $('plate').inert = false;
   bar();
   cover.locked(app);
+  keepCopy();
 };
 
 const touched = () => { app.lastTouch = Date.now(); };
@@ -453,8 +611,8 @@ document.addEventListener('visibilitychange', () => {
   const grace = Math.max(0, (app.graceUntil || 0) - Date.now());
   if (document.visibilityState === 'hidden') {
     document.documentElement.classList.add('veiled'); // nothing to read in the app switcher
-    saveNow();
     app.hiddenAt = Date.now();
+    Promise.resolve(stopVoice()).then(saveNow).then(keepCopy); // the microphone goes quiet out of view, so keep what there is
     clearTimeout(awayTimer);
     if (Math.max(wait, grace)) awayTimer = setTimeout(app.lock, Math.max(wait, grace)); else app.lock();
   } else {
@@ -466,6 +624,7 @@ document.addEventListener('visibilitychange', () => {
 });
 addEventListener('pagehide', () => { saveNow(); });
 setInterval(() => {
+  if (app.writing?.rec || isPlaying()) touched();
   if (app.master && document.visibilityState === 'visible' && Date.now() - app.lastTouch > Math.max(app.settings.lockAfter, IDLE) * 1000) app.lock();
 }, 10_000);
 
@@ -504,15 +663,46 @@ app.newRecovery = async () => {
 
 app.backup = async () => {
   try {
-    const used = new Set(app.list().flatMap((e) => e.photos.map((p) => p.id)));
-    const blob = await pack(app.vault, used);
-    const url = URL.createObjectURL(blob);
-    h('a', { href: url, download: `diary-${dayKey()}.json` }).click();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    const blob = await pack(app.vault, usedMedia());
+    const name = `diary-${dayKey()}.json`;
+    if (native) {
+      await native.save(name, blob);
+      toast(`Saved in Downloads, Diary folder: ${name}`, null, 6000);
+    } else {
+      const url = URL.createObjectURL(blob);
+      h('a', { href: url, download: name }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    }
     app.set({ backedUp: dayKey() });
     const note = $('lastbackup');
     if (note) note.textContent = `Last saved ${longDate(dayKey())}.`;
-  } catch { toast('The backup couldn’t be made.'); }
+    return true;
+  } catch { toast('The backup couldn’t be made.'); return false; }
+};
+
+/* In the Android app, one encrypted copy can be kept fresh in Downloads. It outlives the app. */
+let copying = null;
+function changed() {
+  if (native && app.settings.copy) store.setMeta('copyDue', V.newId()).catch(() => {});
+}
+async function keepCopy() {
+  if (!native || !app.settings.copy || copying) return copying;
+  copying = (async () => {
+    const due = await store.get('meta', 'copyDue');
+    if (!due) return;
+    await native.save('diary-copy.json', await pack(app.vault, app.master ? usedMedia() : null));
+    if ((await store.get('meta', 'copyDue')) === due) await store.setMeta('copyDue', false); // nothing changed meanwhile
+  })();
+  try { await copying; return true; } catch { return false; } finally { copying = null; }
+}
+app.toggleCopy = async (copy) => {
+  app.set({ copy });
+  if (!copy) return false;
+  changed();
+  if (await keepCopy()) { toast('A copy is in Downloads, Diary folder: diary-copy.json', null, 6000); return true; }
+  app.set({ copy: false });
+  toast('The copy couldn’t be saved.');
+  return false;
 };
 
 app.restoreInto = async () => {
@@ -549,7 +739,15 @@ app.restoreInto = async () => {
 };
 
 app.erase = async () => {
-  if (!(await confirmCard('Erase the whole diary?', 'Every page, photo and setting on this device is deleted. Only a backup can bring them back.', 'Continue', true))) return;
+  const sure = await card((close) => [
+    h('h2', 'Erase the whole diary?'),
+    h('p', 'Every page, photo and voice note in the app is deleted. Only a backup can bring them back.'),
+    h('div.stack',
+      h('button.solid', { type: 'button', onclick: async (e) => { const b = e.currentTarget; if (await app.backup()) { b.textContent = 'Backup saved'; b.disabled = true; } } }, 'Save a backup first'),
+      h('button.plain.danger', { type: 'button', onclick: () => close(true) }, 'Erase'),
+      h('button.link', { type: 'button', onclick: () => close(false) }, 'Cancel')),
+  ]);
+  if (!sure) return;
   if (!(await cover.askLock(app.vault, 'Erase everything'))) return;
   await store.write(['meta', 'entries', 'photos'], (s) => Object.values(s).forEach((x) => x.clear()));
   location.reload();
@@ -574,6 +772,21 @@ visualViewport?.addEventListener('resize', () => {
 
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', dress);
 
+/* The Android app calls these: how much the system bars cover, and the back gesture (false: nothing left to close). */
+globalThis.diaryInsets = (top, bottom) => {
+  document.documentElement.style.setProperty('--sat', `${top}px`);
+  document.documentElement.style.setProperty('--sab', `${bottom}px`);
+};
+globalThis.diaryBack = () => {
+  const d = [...document.querySelectorAll('dialog[open]')].at(-1);
+  if (d) { d.close(); return true; }
+  if (!app.master) return false;
+  if (app.writing) { app.finishWriting(); return true; }
+  if (app.book.at === 0) return false;
+  app.goTo('today');
+  return true;
+};
+
 async function start() {
   await store.openStore();
   const [settings, vault, tries] = await Promise.all(['settings', 'vault', 'tries'].map((k) => store.get('meta', k)));
@@ -583,12 +796,13 @@ async function start() {
   dress();
   app.book = new Book({
     el: $('book'), block: $('block'), left: $('left'), right: $('right'),
-    render: (page) => renderPage(app, page), onturn: () => { bar(); tabs(); },
+    render: (page) => renderPage(app, page), onturn: () => { hush(); bar(); tabs(); },
   });
   app.book.wideQuery.addEventListener('change', () => { if (app.master && !app.writing) rebind(); });
   app.book.seal();
   if (app.vault) cover.locked(app, { greet: true }); else cover.welcome(app);
   document.documentElement.classList.add('ready');
+  if (native) return; // the app already carries every file
   try { await navigator.serviceWorker?.register('sw.js'); } catch { /* not allowed here: it just won't open offline */ }
 }
 start();
