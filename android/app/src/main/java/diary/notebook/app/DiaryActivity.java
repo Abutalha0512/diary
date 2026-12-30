@@ -78,6 +78,7 @@ public class DiaryActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
+        s.setMediaPlaybackRequiresUserGesture(false); // a long voice note takes a moment to unseal after the tap
         s.setTextZoom(100); // the writing has to sit on the ruled lines
         web.setWebViewClient(new Pages());
         web.setWebChromeClient(new Asks());
