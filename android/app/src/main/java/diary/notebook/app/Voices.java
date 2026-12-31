@@ -73,7 +73,9 @@ class Voices {
         try (Cursor c = app.getContentResolver().query(audio, want, sounds, null, "date_modified DESC")) {
             while (c != null && c.moveToNext() && found.length() < MOST) {
                 String folder = c.getString(6) == null ? "" : c.getString(6), name = c.getString(1);
-                if (name == null || !RECORDED.matcher(folder).find() && !RECORDED.matcher(name).find()) continue;
+                if (name == null) continue;
+                boolean song = folder.startsWith("Music/"); // there, a title like "The Voice" says nothing
+                if (!RECORDED.matcher(folder).find() && (song || !RECORDED.matcher(name).find())) continue;
                 found.put(item(ContentUris.withAppendedId(audio, c.getLong(0)), name, c.getString(2), c.getLong(3) * 1000, c.getLong(4))
                         .put("secs", c.getLong(5) / 1000.0).put("stamp", c.getLong(7)).put("call", CALL.matcher(folder + name).find()));
             }

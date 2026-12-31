@@ -2,7 +2,7 @@
 import { h, icon, MOODS, moodArt, moodWord, dayKey, fromKey, weekday, longDate, shortDate, monthName, clock } from './ui.js';
 import { promptFor } from './prompts.js';
 import { swatches } from './cover.js';
-import { KINDS } from './pads.js';
+import { KINDS, GUESSABLE } from './pads.js';
 import { length } from './voice.js';
 
 export function renderPage(app, page) {
@@ -125,7 +125,7 @@ function entry(app, page, n) {
   return h('article.sheet.entry', { 'data-id': e.id },
     h('div.scroll', { onclick: (ev) => app.touchPage(ev, e.id) },
       h('header.head',
-        h('div.when', h('h2', weekday(e.date)), h('p', `${longDate(e.date)}, ${clock(new Date(e.created))}`)),
+        h('div.when', h('h2', weekday(e.date)), h('p', dayKey(new Date(e.created)) === e.date ? `${longDate(e.date)}, ${clock(new Date(e.created))}` : longDate(e.date))),
         e.mood ? h('span.feel', { role: 'img', ariaLabel: moodWord(e.mood) }, moodArt(e.mood)) : null),
       app.voices(e), body, prints(app, e)),
     folio(app, n));
@@ -202,7 +202,7 @@ function keeping(app) {
           ? 'Android can keep your diary for next time: tick the box it shows you. Some phones skip that question, so keep a copy outside the app too.'
           : 'Your pages can go with it, and clearing this browser’s data deletes them. Save a backup first.'),
         app.native ? toggle('Keep a copy in Downloads', s.copy, (on) => app.toggleCopy(on)) : null,
-        app.native ? h('p.small', 'Encrypted, and refreshed whenever you leave the diary.') : null),
+        app.native ? h('p.small', `Encrypted, and refreshed whenever you leave the diary.${app.vault.ways.lock.kind === 'password' ? '' : ` ${GUESSABLE}`}`) : null),
       h('section', h('h3', 'Cover'), h('div.set', h('span', 'Name on the cover'), h('div.field', name))),
       h('section', h('h3', 'Start over'),
         h('div.set', h('span', 'Delete every page'), h('button.plain.danger', { type: 'button', onclick: () => app.erase() }, 'Erase diary')))));

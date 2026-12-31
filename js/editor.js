@@ -52,6 +52,8 @@ export class Editor {
     if (!el.firstElementChild) el.innerHTML = '<p><br></p>';
     on('beforeinput', (e) => this.#before(e));
     on('input', (e) => this.#after(e));
+    // Some keyboards hand over the word and the space after it in one go, as part of the word.
+    on('compositionend', (e) => { if (/[\p{L}][\s.,!?;:)…]$/u.test(e.data)) setTimeout(() => this.el.isContentEditable && this.#ended(), 0); });
     on('paste', (e) => {
       e.preventDefault();
       const text = e.clipboardData.getData('text/plain').replace(/\r/g, '');
@@ -62,6 +64,7 @@ export class Editor {
     on('drop', (e) => e.preventDefault());
     on('click', (e) => this.#tick(e));
     on('keydown', (e) => {
+      this.keys = e.key === 'Backspace'; // a real key, not an Android keyboard, which says nothing here
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const does = { b: 'bold', i: 'italic', u: 'underline' }[e.key.toLowerCase()];
       if (does) { e.preventDefault(); this.format(does); }
@@ -71,6 +74,7 @@ export class Editor {
   #off = new AbortController();
 
   stop() {
+    clearTimeout(this.later);
     this.#off.abort();
     this.el.removeAttribute('contenteditable');
     this.el.removeAttribute('role');
@@ -81,9 +85,16 @@ export class Editor {
 
   focusEnd() {
     this.el.focus({ preventScroll: true });
+    this.#into(this.el);
+  }
+
+  /** Puts the caret at the end of the last line in `el`, inside it: beside it, an Android keyboard types the first letter twice. */
+  #into(el) {
+    let at = el;
+    while (at.lastElementChild?.matches(`ul, ol, ${BLOCKS}`)) at = at.lastElementChild;
     const s = getSelection();
-    s.selectAllChildren(this.el);
-    s.collapseToEnd();
+    if (at.lastChild?.nodeName === 'BR') s.collapse(at, at.childNodes.length - 1);
+    else { s.selectAllChildren(at); s.collapseToEnd(); }
   }
 
   /* Where the caret is, as a block and an offset into its text. */
@@ -131,7 +142,7 @@ export class Editor {
 
   #before(e) {
     if (this.own || e.isComposing) return;
-    if (e.inputType === 'deleteContentBackward' && this.fix) {
+    if (e.inputType === 'deleteContentBackward' && this.fix && this.keys) {
       // Backspace straight after a correction puts back what was typed.
       const at = this.#caret(), f = this.fix;
       if (at && at.block === f.block && at.text.length === f.end + f.tail) { e.preventDefault(); this.undoFix(); return; }
@@ -151,7 +162,13 @@ export class Editor {
 
   #after(e) {
     if (this.own) return;
+    clearTimeout(this.later);
     if (e.inputType === 'insertParagraph') this.#freshLine();
+    if (e.inputType === 'deleteContentBackward' && this.fix) {
+      // On an Android keyboard this may be backspace, or two spaces becoming a full stop: that one goes on typing at once.
+      const f = this.fix, at = this.#caret();
+      if (f.tail && at?.block === f.block && at.text.length === f.end) this.later = setTimeout(() => { this.fix = f; this.undoFix(); }, 120);
+    }
     if (!e.isComposing) {
       const typed = e.data ?? '';
       if (e.inputType === 'insertParagraph') this.#check(this.#lineAbove(), 0);
@@ -161,6 +178,14 @@ export class Editor {
         if (at) this.#check(at, 1);
       } else { this.fix = null; this.o.onfix(null); }
     }
+    this.o.onchange();
+  }
+
+  #ended() {
+    const at = this.#caret();
+    if (!at || !/[\s.,!?;:)…]$/.test(at.text)) return;
+    if (this.fix?.block === at.block && at.text.length === this.fix.end + this.fix.tail) return; // already looked at
+    this.#check(at, 1);
     this.o.onchange();
   }
 
@@ -275,10 +300,12 @@ export class Editor {
           const r = getSelection().getRangeAt(0).cloneRange();
           const p = made.closest('p');
           if (p) p.replaceWith(made);
-          if (!made.contains(r.startContainer) || r.startContainer === made) { r.selectNodeContents(made.lastElementChild); r.collapse(false); }
-          const s = getSelection();
-          s.removeAllRanges();
-          s.addRange(r);
+          if (!made.contains(r.startContainer) || r.startContainer === made) this.#into(made);
+          else {
+            const s = getSelection();
+            s.removeAllRanges();
+            s.addRange(r);
+          }
         }
       }
     } else run(kind);

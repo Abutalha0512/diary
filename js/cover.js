@@ -119,7 +119,10 @@ function offerFinger(app, code) {
   );
 }
 
-const showCode = (app, code) => plate(recoveryCard(code, () => app.enter()));
+const showCode = (app, code) => {
+  app.graceUntil = Date.now() + 10 * 60_000; // time to go and put the code somewhere safe
+  plate(recoveryCard(code, () => app.enter()));
+};
 
 /* ---- Every other time ---- */
 
@@ -132,6 +135,7 @@ export function locked(app, { greet = false } = {}) {
 
   const say = (text) => { ask.textContent = text; };
   const wait = () => {
+    app.tries.until = Math.min(app.tries.until, Date.now() + V.LONGEST_WAIT); // the phone's clock may have been put back
     const left = app.tries.until - Date.now();
     clearTimeout(timer);
     p.busy(left > 0);
@@ -184,7 +188,8 @@ export function locked(app, { greet = false } = {}) {
   );
   wait();
   if (matchMedia('(hover: hover)').matches) p.focus();
-  if (greet && vault.ways.finger && document.visibilityState === 'visible') byFinger(true);
+  app.askFinger = vault.ways.finger ? () => byFinger(true) : null;
+  if (greet && document.visibilityState === 'visible') { const ask = app.askFinger; app.askFinger = null; ask?.(); }
 }
 
 function forgot(app) {

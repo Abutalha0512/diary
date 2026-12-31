@@ -134,7 +134,7 @@ input:not([type=checkbox]):focus{outline:2.5px solid var(--accent);outline-offse
 /* The label pasted on the front */
 #plate{position:relative;width:min(100% - 74px,336px);max-height:calc(100% - 44px);margin-left:20px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;background:var(--paper);border-radius:4px;padding:26px 22px 16px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;
   box-shadow:0 1px 2px rgb(0 0 0/.25),inset 0 0 0 6px var(--paper),inset 0 0 0 7.5px var(--accent),inset 0 0 0 10px var(--paper),inset 0 0 0 11px color-mix(in srgb,var(--accent) 55%,transparent)}
-#plate>*{flex:none}
+#plate>*{flex:none}#plate>.row:last-child{margin-bottom:10px}
 #plate h1{font:700 60px/1 var(--script);padding:6px 8px 2px}
 #plate h1 small{display:block;font:400 14.5px/1.6 var(--mono);color:var(--soft)}
 .lead{font:400 16px/1.5 var(--serif);text-wrap:balance;padding:0 6px 6px}
@@ -269,7 +269,7 @@ input:not([type=checkbox]):focus{outline:2.5px solid var(--accent);outline-offse
 [data-paper=plain] .entry .scroll,[data-paper=plain] .empty .scroll{background-image:none}
 .entry .scroll{display:flex;flex-direction:column;cursor:text}
 .entry .head{height:calc(var(--line)*3);padding-top:9px;padding-bottom:0;flex:none}
-.entry .when p{margin-bottom:28px}
+.entry .when p{margin-bottom:28px;white-space:nowrap}
 .feel .mood{width:50px;margin-top:22px}
 .body{flex:1 0 auto;padding:0 var(--right) calc(var(--line)*2) var(--left);font:400 var(--size)/var(--line) var(--letters);white-space:pre-wrap;overflow-wrap:anywhere;outline:0;caret-color:var(--accent);position:relative;top:calc(var(--sit)*-1 + 29px)}
 .body p,.body h3,.body li,.body blockquote{min-height:var(--line)}
@@ -327,7 +327,7 @@ input:not([type=checkbox]):focus{outline:2.5px solid var(--accent);outline-offse
 .time{flex:none;min-width:36px;text-align:right;font:400 14px/1 var(--mono);color:var(--soft);font-variant-numeric:tabular-nums}
 .voice .remove{right:-18px;top:-20px}
 .said{display:inline-flex;align-items:center;gap:2px;margin-left:10px}.said .icon{width:15px;height:15px}
-.recorder{width:min(100%,430px);gap:10px;padding-left:6px}
+.tools.recorder{width:min(100%,430px);gap:8px;padding-left:6px}
 .recorder .time{color:var(--ink)}.recorder .bars{flex:1;height:44px}.recorder .bars i{background:var(--accent);transition:height .1s}
 .live{flex:none;width:12px;height:12px;border-radius:50%;background:#d2324e;animation:pulse 1.2s ease-in-out infinite alternate}
 @keyframes pulse{to{opacity:.35}}
@@ -335,7 +335,7 @@ input:not([type=checkbox]):focus{outline:2.5px solid var(--accent);outline-offse
 
 /* A name turns the strip into a label with a shorter wave under it */
 .middle{flex:1;display:flex;flex-direction:column;justify-content:center;gap:2px;height:100%}
-.middle .track{flex:none}.named .track{height:26px}.named .title{margin-right:-46px}.named .time{align-self:flex-end;margin-bottom:13px}.named .bars i{max-height:22px}
+.middle .track{flex:none}.named .track{height:26px}.named .title{margin-right:-46px}.named .time{align-self:flex-end;margin-bottom:13px}.named .bars i{max-height:22px}.voice.named::before{top:-14px}
 .title{display:flex;gap:8px;font:400 13px/1.3 var(--mono);color:var(--soft);white-space:nowrap}
 .title b{font-weight:500;color:var(--ink);overflow:hidden;text-overflow:ellipsis}.title span{flex:none}
 input.title:not([type=checkbox]){min-height:22px;height:22px;padding:0;border-radius:0;background:none;box-shadow:0 1px 0 var(--keyedge);font-size:14px;color:var(--ink)}
@@ -391,6 +391,7 @@ input.title:not([type=checkbox]):focus{outline:0;box-shadow:0 2px 0 var(--accent
 
 dialog.card{border:0;padding:24px 22px 16px;width:min(100vw - 32px,360px);max-height:calc(100dvh - 32px);border-radius:8px;background:var(--paper);color:var(--ink);box-shadow:0 30px 80px -20px rgb(0 0 0/.5);overflow:auto}
 dialog.card[open]{animation:rise .3s cubic-bezier(.2,1.2,.4,1)}
+dialog p+.small{margin-top:10px}
 dialog h2{font-size:33px;margin-bottom:10px;text-wrap:balance}
 dialog:has(.pad){text-align:center}dialog .pad{margin:12px auto}dialog .maker .pad{margin:0 auto}
 dialog::backdrop{background:rgb(18 11 6/.6)}
@@ -420,6 +421,6 @@ dialog.photo img{display:block;max-width:calc(100vw - 24px);max-height:calc(100d
   body:has(.writing){--top:14px;--foot:62px}
 }
 @media(max-height:640px){#plate{padding-top:18px;gap:6px}#plate h1{font-size:40px}.padlock{display:none}}
-@media(max-width:389px){.tools button:not(.solid){width:36px}.tools .solid{padding:0 11px}}
-@media(max-width:359px){.tools button:not(.solid){width:32px}.moods.small button{width:32px}#tabs button{padding:0 9px}.nav{padding:0 9px;font-size:13px}}
+@media(max-width:389px){.moods.small button{width:32px}.date{gap:3px}.date .icon{width:14px}.tools button:not(.solid){width:36px}.tools .solid{padding:0 11px}}
+@media(max-width:359px){.where{font-size:12px}.tools button:not(.solid){width:32px}.moods.small button{width:29px}#tabs button{padding:0 9px}.nav{padding:0 9px;font-size:13px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

@@ -81,12 +81,14 @@ export async function look(files, had) {
   for (const f of files) {
     const item = { ...f, title: plainName(f.name), type: typeOf(f.name, f.type) };
     if (item.secs == null) {
-      const blob = new Blob([await f.read()], { type: item.type });
-      item.secs = await duration(blob);
-      if (item.type === 'audio/mp4') {
-        const part = 400_000; // the stamp sits near the start or the end
-        item.stamp = dateInFile(await blob.slice(0, part).arrayBuffer()) ?? dateInFile(await blob.slice(-part).arrayBuffer());
-      }
+      try {
+        const blob = new Blob([await f.read()], { type: item.type });
+        item.secs = await duration(blob);
+        if (item.type === 'audio/mp4') {
+          const part = 400_000; // the stamp sits near the start or the end
+          item.stamp = dateInFile(await blob.slice(0, part).arrayBuffer()) ?? dateInFile(await blob.slice(-part).arrayBuffer());
+        }
+      } catch { /* gone, or never downloaded to this phone: listed as one that can't be added */ }
     } else if (/amr|3gpp/.test(item.type) && !new Audio().canPlayType(item.type)) item.secs = null;
     Object.assign(item, whenRecorded({ name: f.name, stamp: item.stamp, modified: f.modified }));
     item.had = had(item);

@@ -7,6 +7,8 @@ export const KINDS = [
   { id: 'pin', name: 'PIN', ask: 'Enter your PIN', make: 'Choose a 6-digit PIN', again: 'Enter it once more', rule: '' },
   { id: 'password', name: 'Password', ask: 'Enter your password', make: 'Choose a password', again: 'Type it once more', rule: 'Use at least 8 characters' },
 ];
+/** Said wherever a sealed file leaves the app, unless the lock is a password. */
+export const GUESSABLE = 'If someone else gets hold of that file, a PIN or pattern can be guessed with a computer. A long password can’t.';
 export const kindOf = (id) => KINDS.find((k) => k.id === id);
 
 /** @returns {{ el: HTMLElement, wrong(): void, clear(): void, busy(on: boolean): void, focus(): void }} */

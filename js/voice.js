@@ -38,15 +38,20 @@ async function stayAwake(on) {
 }
 
 /** Starts recording. Resolves to controls, or rejects when the microphone is refused. */
-export async function record({ ontick, onfull }) {
+export async function record({ ontick, onfull, oncut }) {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
   const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported(t));
-  const rec = new MediaRecorder(stream, { mimeType: type, audioBitsPerSecond: 40_000 });
-  const ctx = new AudioContext({ sinkId: { type: 'none' } }); // only for the moving bars: it never needs the speaker
-  const ear = ctx.createAnalyser();
-  ear.fftSize = 1024;
-  ctx.createMediaStreamSource(stream).connect(ear);
-  const wave = new Float32Array(ear.fftSize);
+  const release = () => stream.getTracks().forEach((t) => t.stop());
+  let rec;
+  try { rec = new MediaRecorder(stream, { mimeType: type, audioBitsPerSecond: 40_000 }); } catch (e) { release(); throw e; }
+  let ctx = null, ear = null;
+  try { // only for the moving bars: it never needs the speaker, and the recording goes on without it
+    ctx = new AudioContext({ sinkId: { type: 'none' } });
+    ear = ctx.createAnalyser();
+    ear.fftSize = 1024;
+    ctx.createMediaStreamSource(stream).connect(ear);
+  } catch { ear = null; }
+  const wave = new Float32Array(1024);
   const loud = [];
   const parts = [];
   rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
@@ -54,14 +59,15 @@ export async function record({ ontick, onfull }) {
   const from = performance.now();
   const secs = () => (performance.now() - from) / 1000;
   const timer = setInterval(() => {
-    ear.getFloatTimeDomainData(wave);
+    ear?.getFloatTimeDomainData(wave);
     let sum = 0;
     for (const v of wave) sum += v * v;
     loud.push(Math.sqrt(sum / wave.length));
     ontick(secs(), loud);
     if (secs() >= LONGEST) onfull();
   }, 100);
-  rec.start(1000);
+  stream.getAudioTracks()[0].onended = () => oncut(); // another app took the microphone, or it was unplugged
+  try { rec.start(1000); } catch (e) { clearInterval(timer); release(); ctx?.close(); throw e; }
   stayAwake(true);
   buzz(15);
 
@@ -70,8 +76,8 @@ export async function record({ ontick, onfull }) {
     const s = secs();
     clearInterval(timer);
     const finish = async () => {
-      stream.getTracks().forEach((t) => t.stop());
-      ctx.close().catch(() => {});
+      release();
+      ctx?.close().catch(() => {});
       stayAwake(false);
       const kind = (rec.mimeType || type || 'audio/webm').split(';')[0];
       const blob = new Blob(parts, { type: kind });
@@ -119,13 +125,15 @@ export function strip(v, load, { onremove, onname } = {}) {
   const pause = () => { audio?.pause(); cancelAnimationFrame(frame); face(false); if (playing === me) playing = null; };
   const me = { stop: () => { pause(); if (audio) audio.currentTime = 0; show(0); } };
 
-  const ready = async () => {
-    if (audio) return true;
+  let loading = null;
+  const ready = () => (loading ||= prepare());
+  const prepare = async () => {
     const url = await load();
     if (!url) { time.textContent = 'Can’t open'; button.disabled = true; return false; }
     audio = new Audio(url);
     audio.onended = () => me.stop();
     await new Promise((r) => { audio.onloadedmetadata = r; audio.onerror = r; });
+    if (audio.error) { time.textContent = 'Can’t play'; button.disabled = true; return false; }
     if (audio.duration === Infinity) {
       // Fresh recordings don't state their length. Jumping past the end makes the browser work it out, so seeking is possible.
       await new Promise((r) => { audio.ondurationchange = () => { if (audio.duration !== Infinity) r(); }; setTimeout(r, 1500); audio.currentTime = 1e7; });
@@ -137,7 +145,7 @@ export function strip(v, load, { onremove, onname } = {}) {
     if (playing === me) { pause(); return; }
     hush();
     const from = seek.value / 10;
-    if (!(await ready())) return;
+    if (!(await ready()) || !el.isConnected || playing) return; // the page was turned, or tapped twice, meanwhile
     playing = me;
     if (Math.abs(audio.currentTime - from) > 0.2) audio.currentTime = from;
     try { await audio.play(); face(true); follow(); } catch { pause(); }

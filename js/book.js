@@ -164,7 +164,7 @@ export class Book {
       settle();
     };
     const turn = {
-      done, forward, end,
+      done, forward, end, settle,
       seek: (p) => anims.forEach((a) => { a.currentTime = Math.max(0, Math.min(1, p)) * 900; }),
       play: (back = false) => {
         anims.forEach((a) => { a.playbackRate = back ? -1.4 : 1; a.play(); });
@@ -247,7 +247,9 @@ export class Book {
 
   /** Shut the book and clear every page out of it. */
   seal() {
+    const { turning } = this;
     this.turning = null;
+    turning?.settle(); // whoever was waiting for the page can carry on
     this.block.querySelectorAll('.leaf').forEach((l) => l.remove());
     this.busy = this.open && !calm();
     this.el.classList.remove('opening', 'writing', 'open');

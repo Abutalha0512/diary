@@ -81,7 +81,8 @@ class Bridge {
             String[] want = {MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME};
             try (Cursor c = app.getContentResolver().query(DOWNLOADS, want, "relative_path=?", new String[]{FOLDER}, null)) {
                 while (c != null && c.moveToNext()) {
-                    if (same.matcher(c.getString(1)).matches()) app.getContentResolver().delete(ContentUris.withAppendedId(DOWNLOADS, c.getLong(0)), null, null);
+                    if (!same.matcher(c.getString(1)).matches()) continue;
+                    try { app.getContentResolver().delete(ContentUris.withAppendedId(DOWNLOADS, c.getLong(0)), null, null); } catch (RuntimeException e) { /* not this app's file: it stays */ }
                 }
             }
             ContentValues v = new ContentValues();

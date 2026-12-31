@@ -76,6 +76,8 @@ public class DiaryActivity extends Activity {
         web = new WebView(this);
         web.setBackgroundColor(getColor(R.color.desk));
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        web.setForceDarkAllowed(false); // the diary has a night look of its own
+        web.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS); // no password manager gets to keep the lock
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -173,8 +175,8 @@ public class DiaryActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int code, String[] what, int[] results) {
-        Consumer<Boolean> then = allowed.get(code - 100);
-        then.accept(results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED);
+        if (code - 100 >= allowed.size()) return; // Android closed the app while it was asking
+        allowed.get(code - 100).accept(results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED);
     }
 
     void choose(Intent what, Consumer<Intent> then) {

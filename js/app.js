@@ -9,6 +9,7 @@ import { Corrector } from './words.js';
 import { promptFor } from './prompts.js';
 import { pack, unpack, merge } from './backup.js';
 import { native } from './native.js';
+import { GUESSABLE } from './pads.js';
 import { look, review, take } from './oldvoices.js';
 import { record, canRecord, hush, isPlaying, length, strip } from './voice.js';
 
@@ -79,6 +80,11 @@ function shape(raw, id) {
 async function saveEntry(e) {
   const record = await V.sealJSON(app.master, e.id, bare(e));
   await store.write(['entries'], ({ entries }) => entries.put(record));
+  changed();
+}
+
+async function forget(...ids) {
+  await store.write(['entries'], ({ entries }) => ids.forEach((id) => entries.delete(id)));
   changed();
 }
 
@@ -178,7 +184,17 @@ const live = (id) => app.book.el.querySelector(`.slot .entry[data-id="${id}"]`);
 
 /** Open a page for writing: an entry's id, or null for a new one. */
 app.write = async (id = null, { date = dayKey(), mood = null, caret = null } = {}) => {
-  await app.finishWriting();
+  if (app.opening) return; // a second tap while the page is still on its way
+  app.opening = true;
+  try {
+    await app.finishWriting();
+    const e = await reach(id, { date, mood });
+    if (e) begin(e, caret);
+  } finally { app.opening = false; }
+};
+
+/** Turns to an entry's page, making a new one when there is no id. Null when the book was turned elsewhere meanwhile. */
+async function reach(id, { date, mood }) {
   let e = app.entries.get(id);
   if (!e) {
     const now = Date.now();
@@ -199,9 +215,15 @@ app.write = async (id = null, { date = dayKey(), mood = null, caret = null } = {
     const turning = app.book.go(app.book.indexOf(e.id));
     live(e.id)?.querySelector('.body').focus();
     await turning;
+    if (!app.master) return null;
+    app.book.finish();
+    if (!live(e.id)) {
+      if (e.fresh) { app.entries.delete(e.id); sorted = null; rebind(); }
+      return null;
+    }
   }
-  begin(e, caret);
-};
+  return e;
+}
 
 /** A new page that starts with talking instead of typing. */
 app.speak = async () => { await app.write(); await startVoice(); };
@@ -254,7 +276,8 @@ function begin(e, caret) {
   w.showVoices();
 
   bar();
-  if (caret) { body.focus({ preventScroll: true }); const s = getSelection(); s.removeAllRanges(); s.addRange(caret); } else w.editor.focusEnd();
+  const from = caret && (caret.startContainer.nodeType === 1 ? caret.startContainer : caret.startContainer.parentElement);
+  if (from?.closest('.body :is(p, h3, li, blockquote)')) { body.focus({ preventScroll: true }); const s = getSelection(); s.removeAllRanges(); s.addRange(caret); } else w.editor.focusEnd();
   empties();
   if (e.mood && e.fresh) mark();
 }
@@ -270,7 +293,7 @@ function saveNow() {
   e.html = w.editor.html();
   study(e);
   e.updated = Date.now();
-  if (isEmpty(e)) return null;
+  if (isEmpty(e) && e.fresh) return null;
   delete e.fresh;
   w.saving = saveEntry(e).then(() => status('Saved'), () => { w.dirty = true; status('Not saved'); cannotSave(); });
   return w.saving;
@@ -296,7 +319,7 @@ app.finishWriting = async () => {
     app.entries.delete(e.id);
     sorted = null;
     key = null;
-    if (!e.fresh) await store.write(['entries'], ({ entries }) => entries.delete(e.id));
+    if (!e.fresh) await forget(e.id).catch(cannotSave);
   } else if (e.text) app.corrector?.absorb(e.text);
   if (app.master) { const at = app.book.at; bind(); app.book.show(key ? app.book.indexOf(key) : Math.min(at, app.book.indexOf('new'))); }
 };
@@ -339,14 +362,20 @@ app.remove = async (id) => {
   const at = app.book.at;
   app.entries.delete(id);
   sorted = null;
-  await store.write(['entries'], ({ entries }) => entries.delete(id));
-  changed();
+  try { await forget(id); } catch { app.entries.set(id, e); rebind(id); toast('That page couldn’t be removed.'); return; }
   bind();
   app.book.show(at);
   if (isEmpty(e)) return;
   toast('Page torn out', {
     label: 'Undo',
-    run: async () => { if (!app.master) return; app.entries.set(id, study(e)); await saveEntry(e); rebind(id); },
+    run: async () => {
+      if (!app.master) return;
+      await app.finishWriting();
+      delete e.fresh;
+      app.entries.set(id, study(e));
+      saveEntry(e).catch(cannotSave);
+      rebind(id);
+    },
   });
 };
 
@@ -374,7 +403,8 @@ async function startVoice() {
   w.rec = {};
   app.graceUntil = Date.now() + 60_000; // the permission question may take us out of view
   try {
-    w.rec = await record({ ontick: showSound, onfull: () => { stopVoice(); toast('That’s an hour, so the note was kept and stopped.'); } });
+    w.rec = await record({ ontick: showSound, onfull: () => { stopVoice(); toast('That’s an hour, so the note was kept and stopped.'); },
+      oncut: () => { stopVoice(); toast('The microphone stopped, so the note was kept up to there.', null, 6000); } });
   } catch (e) {
     w.rec = null;
     toast(e.name === 'NotAllowedError' ? 'The diary needs your permission to use the microphone.' : e.name === 'NotFoundError' ? 'No microphone found.' : 'Recording couldn’t start.', null, 5000);
@@ -391,9 +421,21 @@ function stopVoice(keep = true) {
   if (!w?.rec?.end) return null;
   return (w.ending ||= (async () => {
     const { blob, ...note } = await w.rec.end();
+    const at = Date.now() - note.secs * 1000;
     const add = async () => {
-      if (app.writing !== w) return;
-      w.e.voices.push({ id: await keepMedia(await blob.arrayBuffer()), at: Date.now() - note.secs * 1000, timed: true, ...note });
+      const voice = { id: await keepMedia(await blob.arrayBuffer()), at, timed: true, ...note };
+      if (app.writing !== w) { // the page was closed before "Undo"
+        await app.finishWriting();
+        const { e } = w;
+        delete e.fresh;
+        e.voices.push(voice);
+        e.updated = Date.now();
+        app.entries.set(e.id, study(e));
+        await saveEntry(e);
+        rebind(e.id);
+        return;
+      }
+      w.e.voices.push(voice);
       w.showVoices();
       w.mark();
       w.sheet.querySelector('.voices')?.lastChild.scrollIntoView({ block: 'nearest' });
@@ -417,6 +459,7 @@ app.oldVoices = async (find = false) => {
     else files = (await pick('audio/*,.opus,.m4a,.ogg,.amr', true)).map((f) => ({ name: f.name, type: f.type, modified: f.lastModified, size: f.size, read: async () => f }));
   } catch (e) {
     if (e.name === 'denied') toast('Without permission to see audio, you can still choose the files yourself.', { label: 'Choose', run: () => app.oldVoices() });
+    else toast('Those files couldn’t be read.');
     return;
   } finally { app.graceUntil = Date.now() + 2000; }
   if (!app.master) return;
@@ -448,13 +491,20 @@ async function addOld(items) {
         e = study({ id: V.newId(), date, created: item.at, updated: 0, mood: null, html: '', photos: [], voices: [] });
         app.entries.set(e.id, e);
       }
-      e.voices.push({ id, ...note });
+      const voice = { id, ...note };
+      e.voices.push(voice);
       e.updated = Date.now();
-      await saveEntry(study(e));
+      try { await saveEntry(study(e)); } catch (err) {
+        e.voices = e.voices.filter((v) => v !== voice);
+        if (isEmpty(study(e))) app.entries.delete(e.id);
+        sorted = null;
+        throw err;
+      }
       added++;
       last = e.id;
     } catch { /* counted below */ }
   }
+  if (!app.master) return;
   const lost = items.length - added;
   rebind(added === 1 ? last : 'contents');
   toast(`${added} voice ${added === 1 ? 'note' : 'notes'} added${lost ? `, ${lost} couldn’t be read` : ''}`, null, 5000);
@@ -467,6 +517,7 @@ async function firstQuestions() {
   const copy = app.settings.copy || (await card((close) => [
     h('h2', 'If you delete the app'),
     h('p', 'Android can keep your diary for next time: tick the box it shows you. Some phones skip that question, so the diary can also keep one encrypted copy in Downloads. It opens with your lock.'),
+    app.vault.ways.lock.kind === 'password' ? null : h('p.small', GUESSABLE),
     h('div.stack', h('button.solid', { type: 'button', onclick: () => close(true) }, 'Keep a copy in Downloads'),
       h('button.link', { type: 'button', onclick: () => close() }, 'Not now')),
   ]));
@@ -550,11 +601,16 @@ app.enter = async () => {
   await Promise.all(records.map(async (r) => {
     try { app.entries.set(r.id, shape(await V.openJSON(master, r), r.id)); } catch { lost++; }
   }));
+  const blank = [...app.entries.values()].filter(isEmpty).map((e) => e.id); // emptied, then the app was closed
+  blank.forEach((id) => app.entries.delete(id));
+  if (blank.length) forget(...blank).catch(() => {});
   sorted = null;
   app.mine = mine ? await V.openJSON(master, mine).catch(() => ({ words: [] })) : { words: [] };
   app.canFinger = await V.fingerprintAvailable();
   app.query = '';
   app.month = new Date();
+  app.day = dayKey();
+  app.graceUntil = 0;
   app.lastTouch = Date.now();
   app.hiddenAt = 0;
   bind();
@@ -584,8 +640,10 @@ async function readyWords() {
 
 /** Photos whose page is gone are thrown away. */
 async function sweep() {
+  const all = await store.names('photos');
+  if (!app.master) return;
   const used = usedMedia();
-  const kept = (await store.names('photos')).filter((id) => !used.has(id));
+  const kept = all.filter((id) => !used.has(id));
   if (kept.length && !app.writing) await store.write(['photos'], ({ photos }) => kept.forEach((id) => photos.delete(id)));
 }
 
@@ -614,11 +672,12 @@ const touched = () => { app.lastTouch = Date.now(); };
 for (const t of ['pointerdown', 'keydown', 'input', 'wheel', 'touchmove']) addEventListener(t, touched, { passive: true, capture: true });
 
 let awayTimer = 0;
-document.addEventListener('visibilitychange', () => {
-  if (!app.master) return;
+document.addEventListener('visibilitychange', async () => {
+  const seen = document.visibilityState === 'visible';
+  if (!app.master) { if (seen) lift(); return; }
   const wait = app.settings.lockAfter * 1000;
   const grace = Math.max(0, (app.graceUntil || 0) - Date.now());
-  if (document.visibilityState === 'hidden') {
+  if (!seen) {
     document.documentElement.classList.add('veiled'); // nothing to read in the app switcher
     app.hiddenAt = Date.now();
     Promise.resolve(stopVoice()).then(saveNow).then(keepCopy); // the microphone goes quiet out of view, so keep what there is
@@ -626,14 +685,30 @@ document.addEventListener('visibilitychange', () => {
     if (Math.max(wait, grace)) awayTimer = setTimeout(app.lock, Math.max(wait, grace)); else app.lock();
   } else {
     clearTimeout(awayTimer);
-    if (app.hiddenAt && !grace && Date.now() - app.hiddenAt >= wait) app.lock();
+    const long = app.hiddenAt && !grace && Date.now() - app.hiddenAt >= wait;
     app.hiddenAt = 0;
-    document.documentElement.classList.remove('veiled');
+    if (long) await app.lock();
+    lift();
   }
 });
+/** Back in view: show the book again, and if it locked itself meanwhile, ask for the finger straight away. Only once, so cancelling is respected. */
+function lift() {
+  document.documentElement.classList.remove('veiled');
+  if (app.master) { newDay(); return; }
+  const ask = app.askFinger;
+  app.askFinger = null;
+  if (native) ask?.();
+}
+/** Left open past midnight, the book turns to the new day by itself. */
+function newDay() {
+  if (app.day === dayKey() || !app.book.open || app.writing || app.book.turning || document.querySelector('dialog[open]')) return;
+  app.day = dayKey();
+  rebind();
+}
 addEventListener('pagehide', () => { saveNow(); });
 setInterval(() => {
   if (app.writing?.rec || isPlaying()) touched();
+  if (app.master && document.visibilityState === 'visible') newDay();
   if (app.master && document.visibilityState === 'visible' && Date.now() - app.lastTouch > Math.max(app.settings.lockAfter, IDLE) * 1000) app.lock();
 }, 10_000);
 
@@ -717,7 +792,9 @@ app.restoreInto = async () => {
   const [file] = await pick('.json,application/json');
   if (!file) return;
   let copy;
+  toast('Reading the backup…', null, 60_000);
   try { copy = unpack(await file.text()); } catch { toast('That file isn’t a diary backup.'); return; }
+  $('toasts').replaceChildren();
 
   if (!app.vault) {
     // An empty device: take the backup whole, lock and all.
@@ -741,6 +818,7 @@ app.restoreInto = async () => {
     const records = await store.all('entries');
     for (const r of records) app.entries.set(r.id, shape(await V.openJSON(app.master, r), r.id));
     sorted = null;
+    if (n) changed();
     rebind('contents');
     toast(n ? `${n} ${n === 1 ? 'page' : 'pages'} brought back` : 'Nothing new in that backup');
   } catch { toast('That backup couldn’t be read.'); }

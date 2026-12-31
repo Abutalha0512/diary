@@ -161,4 +161,5 @@ export const sealJSON = (master, id, value) => seal(master, id, enc.encode(JSON.
 export const openJSON = async (master, record) => JSON.parse(dec.decode(await open(master, record)));
 
 /* After five wrong tries, waits: 30 s, 1 min, 2 min ... up to 15 min. */
-export const waitAfter = (wrong) => (wrong < 5 ? 0 : Math.min(30_000 * 2 ** (wrong - 5), 900_000));
+export const LONGEST_WAIT = 900_000;
+export const waitAfter = (wrong) => (wrong < 5 ? 0 : Math.min(30_000 * 2 ** (wrong - 5), LONGEST_WAIT));

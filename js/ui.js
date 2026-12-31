@@ -78,7 +78,7 @@ export function card(fill, { onclose } = {}) {
     const d = h('dialog.card');
     let out;
     const close = (value) => { out = value; d.close(); };
-    d.append(...[fill(close)].flat());
+    d.append(...[fill(close)].flat().filter(Boolean));
     d.addEventListener('close', () => { d.remove(); onclose?.(); resolve(out); });
     d.addEventListener('click', (e) => { if (e.target === d) close(); });
     document.body.append(d);
