@@ -1,0 +1,11 @@
+{
+  "name": "diary",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "stamp": "node tools/stamp.mjs",
+    "test": "node --test"
+  }
+}
