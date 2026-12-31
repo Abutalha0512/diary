@@ -183,13 +183,14 @@ function pick(accept, multiple = false) {
 const live = (id) => app.book.el.querySelector(`.slot .entry[data-id="${id}"]`);
 
 /** Open a page for writing: an entry's id, or null for a new one. */
-app.write = async (id = null, { date = dayKey(), mood = null, caret = null } = {}) => {
+app.write = async (id = null, { date = dayKey(), mood = null, caret = null, typing = true } = {}) => {
   if (app.opening) return; // a second tap while the page is still on its way
   app.opening = true;
   try {
     await app.finishWriting();
     const e = await reach(id, { date, mood });
     if (e) begin(e, caret);
+    if (app.writing && typing) native?.keyboard();
   } finally { app.opening = false; }
 };
 
@@ -226,7 +227,7 @@ async function reach(id, { date, mood }) {
 }
 
 /** A new page that starts with talking instead of typing. */
-app.speak = async () => { await app.write(); await startVoice(); };
+app.speak = async () => { await app.write(null, { typing: false }); await startVoice(); };
 
 function begin(e, caret) {
   const sheet = live(e.id);
@@ -521,7 +522,6 @@ async function firstQuestions() {
     h('div.stack', h('button.solid', { type: 'button', onclick: () => close(true) }, 'Keep a copy in Downloads'),
       h('button.link', { type: 'button', onclick: () => close() }, 'Not now')),
   ]));
-  if (copy && !app.settings.copy) { await app.toggleCopy(true); rebind(); }
   if (!app.master) return;
   const yes = await card((close) => [
     h('h2', 'Older voice notes?'),
@@ -530,7 +530,10 @@ async function firstQuestions() {
       h('button.plain', { type: 'button', onclick: () => close('pick') }, 'Choose files myself'),
       h('button.link', { type: 'button', onclick: () => close() }, 'Not now')),
   ]);
-  if (yes) app.oldVoices(yes === 'find');
+  // Both questions first, then the work: nothing pops up later over a page being written.
+  if (copy && app.master && !app.settings.copy) await app.toggleCopy(true);
+  if (yes && app.master) app.oldVoices(yes === 'find');
+  else if (copy && app.master && !app.writing && !app.book.turning) rebind(); // the switch in Settings shows it
 }
 
 function showSound(secs, loud) {

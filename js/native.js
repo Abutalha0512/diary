@@ -58,6 +58,8 @@ export const native = app && {
   /** Status bar colours, and what shows behind the page while it loads. */
   look: (desk, darkIcons) => app.look(desk, darkIcons),
   awake: (on) => app.awake(on),
+  /** Brings up the keyboard: a web view only does so by itself when the writing is tapped. */
+  keyboard: () => app.keyboard(),
   /** Recordings on this phone, as [{ name, type, modified, size, secs, call, read() }]. find looks for them, pick lets the owner choose. */
   findVoices: async () => files(await ask((id) => app.findVoices(id))),
   pickVoices: async () => files(await ask((id) => app.pickVoices(id))),

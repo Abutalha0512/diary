@@ -16,6 +16,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
@@ -135,6 +136,11 @@ public class DiaryActivity extends Activity {
             int both = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
             v.setSystemUiVisibility(darkIcons ? v.getSystemUiVisibility() | both : v.getSystemUiVisibility() & ~both);
         }
+    }
+
+    void keyboard() {
+        web.requestFocus();
+        web.postDelayed(() -> getSystemService(InputMethodManager.class).showSoftInput(web, 0), 120); // once the page has said where the caret is
     }
 
     void awake(boolean on) {

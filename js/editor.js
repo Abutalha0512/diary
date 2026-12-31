@@ -53,7 +53,9 @@ export class Editor {
     on('beforeinput', (e) => this.#before(e));
     on('input', (e) => this.#after(e));
     // Some keyboards hand over the word and the space after it in one go, as part of the word.
-    on('compositionend', (e) => { if (/[\p{L}][\s.,!?;:)…]$/u.test(e.data)) setTimeout(() => this.el.isContentEditable && this.#ended(), 0); });
+    let word = '';
+    on('compositionupdate', (e) => { word = e.data.trim() || word; });
+    on('compositionend', () => { const w = word; word = ''; if (w) setTimeout(() => this.el.isContentEditable && this.#ended(w), 0); });
     on('paste', (e) => {
       e.preventDefault();
       const text = e.clipboardData.getData('text/plain').replace(/\r/g, '');
@@ -181,9 +183,9 @@ export class Editor {
     this.o.onchange();
   }
 
-  #ended() {
+  #ended(word) {
     const at = this.#caret();
-    if (!at || !/[\s.,!?;:)…]$/.test(at.text)) return;
+    if (!at || !/[\s.,!?;:)…]$/.test(at.text) || !at.text.slice(0, -1).endsWith(word.replace(/[\s.,!?;:)…]$/, ''))) return;
     if (this.fix?.block === at.block && at.text.length === this.fix.end + this.fix.tail) return; // already looked at
     this.#check(at, 1);
     this.o.onchange();

@@ -1,6 +1,6 @@
 // Keeps the whole app on the device so it opens without a connection.
 // VERSION is written by `npm run stamp`; run it after changing any file listed here.
-const VERSION = '138999f22d';
+const VERSION = '6b7c169619';
 const FILES = [
   './', 'manifest.webmanifest', 'css/diary.css', 'data/words.txt',
   'js/app.js', 'js/backup.js', 'js/book.js', 'js/bytes.js', 'js/cover.js', 'js/editor.js', 'js/native.js', 'js/oldvoices.js', 'js/pads.js', 'js/pages.js',

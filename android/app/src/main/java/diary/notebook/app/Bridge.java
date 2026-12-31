@@ -36,6 +36,7 @@ class Bridge {
     @JavascriptInterface public void fingerSeal(int id, String secret) { app.runOnUiThread(() -> finger.seal(id, secret)); }
     @JavascriptInterface public void fingerOpen(int id, String sealed) { app.runOnUiThread(() -> finger.open(id, sealed)); }
     @JavascriptInterface public void look(String desk, boolean darkIcons) { app.runOnUiThread(() -> app.look(desk, darkIcons)); }
+    @JavascriptInterface public void keyboard() { app.runOnUiThread(app::keyboard); }
     @JavascriptInterface public void awake(boolean on) { app.runOnUiThread(() -> app.awake(on)); }
     @JavascriptInterface public void findVoices(int id) { app.runOnUiThread(() -> voices.find(id)); }
     @JavascriptInterface public void pickVoices(int id) { app.runOnUiThread(() -> voices.pick(id)); }

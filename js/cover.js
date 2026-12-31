@@ -46,7 +46,7 @@ export function lockMaker(done, first = 'pattern') {
       onshort: () => { note.textContent = k.rule; },
       onsecret: async (secret) => {
         if (!earlier) return show(secret);
-        if (secret === earlier) { p.busy(true); return done(kind, secret); }
+        if (secret === earlier) { p.busy(true); note.textContent = 'One moment…'; return done(kind, secret); }
         p.wrong();
         note.textContent = 'Those two don’t match. Start again.';
         await sleep(900);
