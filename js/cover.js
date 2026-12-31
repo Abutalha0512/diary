@@ -100,21 +100,30 @@ function makeLock(app) {
     await app.saveVault(full);
     app.master = master;
     navigator.storage?.persist?.().catch(() => {});
-    if (await V.fingerprintAvailable()) offerFinger(app, code);
+    app.finger = await V.fingerprintState();
+    if (['ready', 'weak', 'none'].includes(app.finger)) offerFinger(app, code);
     else showCode(app, code);
   }));
 }
 
+export const WEAK = 'Android rates this phone’s scanner less secure than most. Anyone who can add a finger or face to this phone could open the diary.';
+
 function offerFinger(app, code) {
   const next = () => showCode(app, code);
+  const missing = app.finger === 'none';
   plate(
     h('div.emblem', icon('finger')),
     h('p.ask', 'Open it with your fingerprint?'),
-    h('p.small', 'Uses this device’s own fingerprint or face unlock.'),
+    h('p.small', missing ? 'Your phone has no finger saved yet. Add one in its settings, then come back here.' : 'Uses this device’s own fingerprint or face unlock.'),
+    app.finger === 'weak' ? h('p.small', WEAK) : null,
     h('button.solid.big', {
       type: 'button',
-      onclick: async (e) => { e.currentTarget.disabled = true; await app.addFinger(); next(); },
-    }, 'Turn on fingerprint'),
+      onclick: async (e) => {
+        const button = e.currentTarget;
+        button.disabled = true;
+        if (!missing) { await app.addFinger(); next(); } else if (await app.saveFinger()) offerFinger(app, code); else button.disabled = false;
+      },
+    }, missing ? 'Add a finger' : 'Turn on fingerprint'),
     h('button.link', { type: 'button', onclick: next }, 'Not now'),
   );
 }

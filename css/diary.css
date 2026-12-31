@@ -356,6 +356,7 @@ input.title:not([type=checkbox]):focus{outline:0;box-shadow:0 2px 0 var(--accent
 /* ---- Settings ---- */
 .set{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:54px;padding:5px 0;flex-wrap:wrap}
 .set>span{flex:1 0 auto}
+.why{margin-bottom:12px}
 .settings section+section{margin-top:12px;border-top:1px solid var(--hair)}
 .set .swatches{margin-right:-8px}.set .field{flex:0 1 190px}
 .seg{display:flex;background:var(--key);box-shadow:inset 0 0 0 1px var(--keyedge);border-radius:6px;padding:3px}

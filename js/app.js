@@ -18,7 +18,7 @@ const IDLE = 5 * 60;
 
 const app = {
   vault: null, master: null, settings: { ...DEFAULTS }, tries: { wrong: 0, until: 0 },
-  entries: new Map(), mine: { words: [] }, query: '', month: new Date(), canFinger: false,
+  entries: new Map(), mine: { words: [] }, query: '', month: new Date(), finger: '',
   weekStart: (() => { try { const l = new Intl.Locale(navigator.language); return ((l.getWeekInfo?.() ?? l.weekInfo).firstDay) % 7; } catch { return 1; } })(),
   book: null, writing: null, corrector: null, mediaURLs: new Map(), canRecord: canRecord(), native: !!native,
 };
@@ -635,7 +635,7 @@ app.enter = async () => {
   if (blank.length) forget(...blank).catch(() => {});
   sorted = null;
   app.mine = mine ? await V.openJSON(master, mine).catch(() => ({ words: [] })) : { words: [] };
-  app.canFinger = await V.fingerprintAvailable();
+  app.finger = await V.fingerprintState();
   app.query = '';
   app.month = new Date();
   app.day = dayKey();
@@ -727,15 +727,22 @@ document.addEventListener('visibilitychange', async () => {
 /** Back in view: show the book again, and if it locked itself meanwhile, ask for the finger straight away. Only once, so cancelling is respected. */
 function lift() {
   document.documentElement.classList.remove('veiled');
-  if (app.master) { newDay(); return; }
+  if (app.master) { newDay(); newFinger(); return; }
   const ask = app.askFinger;
   app.askFinger = null;
   if (native) ask?.();
 }
+const resting = () => app.book.open && !app.writing && !app.book.turning && !document.querySelector('dialog[open]');
 /** Left open past midnight, the book turns to the new day by itself. */
 function newDay() {
-  if (app.day === dayKey() || !app.book.open || app.writing || app.book.turning || document.querySelector('dialog[open]')) return;
+  if (app.day === dayKey() || !resting()) return;
   app.day = dayKey();
+  rebind();
+}
+/** A finger was saved or removed in the phone's settings meanwhile. */
+function newFinger() {
+  if (!native || app.finger === native.fingerState() || !resting()) return;
+  app.finger = native.fingerState();
   rebind();
 }
 addEventListener('pagehide', () => { saveNow(); });
@@ -761,6 +768,21 @@ app.addFinger = async () => {
     toast(e instanceof V.NoPrf ? 'This browser can’t protect the diary with a fingerprint yet. Your lock still works.' : 'Fingerprint wasn’t turned on.', null, 6000);
     return false;
   } finally { app.graceUntil = 0; }
+};
+
+/** Off to the phone's settings to save a finger. Returns whether there is one now. */
+app.saveFinger = async () => {
+  app.graceUntil = Date.now() + 3 * 60_000;
+  try { app.finger = await native.fingerSetUp(); } finally { app.graceUntil = Date.now() + 2000; }
+  if (app.finger === 'ready' || app.finger === 'weak') return true;
+  toast('No finger was saved. You can add one in your phone’s Settings, under Security.', null, 7000);
+  return false;
+};
+
+app.setUpFinger = async () => {
+  if (!(await app.saveFinger()) || !app.master) return;
+  await app.toggleFinger(true);
+  rebind();
 };
 
 app.toggleFinger = async (on) => {

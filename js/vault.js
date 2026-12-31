@@ -86,12 +86,13 @@ export async function openRecovery(vault, typed) {
    The passkey's PRF extension hands back a secret only after the sensor says yes,
    and that secret unwraps the master key. So the check cannot be skipped by editing the page. */
 
-export async function fingerprintAvailable() {
-  if (native) return native.fingerReady();
+/** 'ready' or '' in a browser; the app can also say what is missing. */
+export async function fingerprintState() {
+  if (native) return native.fingerState();
   try {
-    return !!(await window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable());
+    return (await window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable()) ? 'ready' : '';
   } catch {
-    return false;
+    return '';
   }
 }
 

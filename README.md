@@ -35,7 +35,7 @@ Put this folder on any HTTPS host (GitHub Pages works as is), open it and choose
 
 ## How it keeps your pages private
 
-Pages, photos and voice notes are encrypted with AES-256-GCM before they are stored. The key is random and is itself stored only in locked form, once for each way in: your pattern, PIN or password (PBKDF2, 600,000 rounds), your recovery code, and your fingerprint (in the app, a key in the phone's secure hardware; in a browser, a passkey with the PRF extension). The page's security policy blocks it from contacting any other site.
+Pages, photos and voice notes are encrypted with AES-256-GCM before they are stored. The key is random and is itself stored only in locked form, once for each way in: your pattern, PIN or password (PBKDF2, 600,000 rounds), your recovery code, and your fingerprint (in the app, a key in the phone's secure hardware, which works only after the sensor says yes, or, where Android rates the sensor too weak for that, only once the app has seen it say yes; in a browser, a passkey with the PRF extension). The page's security policy blocks it from contacting any other site.
 
 Worth knowing:
 

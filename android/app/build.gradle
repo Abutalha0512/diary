@@ -16,8 +16,8 @@ android {
         applicationId 'diary.notebook.app'
         minSdk 29
         targetSdk 36
-        versionCode 3
-        versionName '1.2'
+        versionCode 4
+        versionName '1.3'
     }
     if (key) signingConfigs {
         own { storeFile file(key); storePassword System.getenv('DIARY_KEYSTORE_PASSWORD'); keyAlias 'diary'; keyPassword System.getenv('DIARY_KEYSTORE_PASSWORD') }

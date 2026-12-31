@@ -1,7 +1,7 @@
 // What each page of the open book shows.
 import { h, icon, MOODS, moodArt, moodWord, dayKey, fromKey, weekday, longDate, shortDate, monthName, clock } from './ui.js';
 import { promptFor } from './prompts.js';
-import { swatches } from './cover.js';
+import { swatches, WEAK } from './cover.js';
 import { KINDS, GUESSABLE } from './pads.js';
 import { length } from './voice.js';
 
@@ -161,6 +161,20 @@ const toggle = (label, on, flip) => {
   return h('label.set', h('span', label), box);
 };
 
+/** A phone with a scanner always shows this: the switch, or what is missing for it. */
+function fingerprint(app) {
+  const on = !!app.vault.ways.finger;
+  if (on || app.finger === 'ready' || app.finger === 'weak') {
+    return [toggle('Fingerprint', on, (now) => app.toggleFinger(now)), app.finger === 'weak' ? h('p.small.why', WEAK) : null];
+  }
+  const why = {
+    none: 'Your phone has no finger saved yet.',
+    busy: 'The scanner isn’t answering. Restart your phone, then look here again.',
+    closed: 'This phone doesn’t let other apps use its scanner.',
+  }[app.finger];
+  return why ? [h('div.set', h('span', 'Fingerprint'), app.finger === 'none' ? h('button.plain', { type: 'button', onclick: () => app.setUpFinger() }, 'Add a finger') : null), h('p.small.why', why)] : null;
+}
+
 function settings(app) {
   const s = app.settings;
   const kind = app.vault.ways.lock.kind;
@@ -169,7 +183,7 @@ function settings(app) {
     h('header.head', h('h2', 'Settings')),
     h('div.scroll',
       h('section', h('h3', 'Lock'), lock,
-        app.canFinger || app.vault.ways.finger ? toggle('Fingerprint', !!app.vault.ways.finger, (on) => app.toggleFinger(on)) : null,
+        fingerprint(app),
         choice('Lock when away', [[0, 'At once'], [60, '1 min'], [300, '5 min']], s.lockAfter, (lockAfter) => app.set({ lockAfter })),
         h('div.set', h('span', 'Recovery code'), h('button.plain', { type: 'button', onclick: () => app.newRecovery() }, 'Get a new one'))),
       h('section', h('h3', 'Writing'),

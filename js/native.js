@@ -51,7 +51,10 @@ export const native = app && {
     async all(store) { return (await read(store)).split('\n').filter(Boolean).map(fromText); },
     async names(store) { return JSON.parse(await read(`${store}/names`)); },
   },
-  fingerReady: () => app.fingerReady(),
+  /** 'ready', 'weak', 'none', 'busy', 'closed' or '': see Finger.java. */
+  fingerState: () => app.fingerState(),
+  /** Goes to the phone's own page for saving a finger. Returns the state afterwards. */
+  fingerSetUp: () => ask((id) => app.fingerSetUp(id)),
   /** Locks a secret behind the sensor / asks the sensor to give it back. */
   fingerSeal: (secret) => ask((id) => app.fingerSeal(id, secret)),
   fingerOpen: (sealed) => ask((id) => app.fingerOpen(id, sealed)),

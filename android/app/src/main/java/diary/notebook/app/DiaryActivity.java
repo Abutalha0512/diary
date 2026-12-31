@@ -207,6 +207,17 @@ public class DiaryActivity extends Activity {
         try { startActivityForResult(what, 1); } catch (android.content.ActivityNotFoundException e) { chosen = null; then.accept(null); }
     }
 
+    /** Goes to the first of these pages that this phone has, and carries on once the owner is back. */
+    void visit(Runnable then, Intent... pages) {
+        if (chosen != null) chosen.accept(null);
+        chosen = (data) -> then.run();
+        for (Intent page : pages) {
+            try { startActivityForResult(page, 1); return; } catch (android.content.ActivityNotFoundException | SecurityException e) { /* not on this phone: the next one */ }
+        }
+        chosen = null;
+        then.run();
+    }
+
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
         Consumer<Intent> then = chosen;

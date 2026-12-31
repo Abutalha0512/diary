@@ -32,7 +32,8 @@ class Bridge {
         this.finger = new Finger(app);
     }
 
-    @JavascriptInterface public boolean fingerReady() { return finger.ready(); }
+    @JavascriptInterface public String fingerState() { return finger.state(); }
+    @JavascriptInterface public void fingerSetUp(int id) { app.runOnUiThread(() -> finger.setUp(id)); }
     @JavascriptInterface public void fingerSeal(int id, String secret) { app.runOnUiThread(() -> finger.seal(id, secret)); }
     @JavascriptInterface public void fingerOpen(int id, String sealed) { app.runOnUiThread(() -> finger.open(id, sealed)); }
     @JavascriptInterface public void look(String desk, boolean darkIcons) { app.runOnUiThread(() -> app.look(desk, darkIcons)); }
