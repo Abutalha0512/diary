@@ -12,6 +12,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
+import android.view.Display;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -65,12 +66,27 @@ public class DiaryActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
         }
 
+        fluid();
         voices = new Voices(this);
         shelf = new Shelf(this);
         root = new FrameLayout(this);
         root.setOnApplyWindowInsetsListener((v, in) -> { fit(in); return Build.VERSION.SDK_INT >= 30 ? WindowInsets.CONSUMED : in.consumeSystemWindowInsets(); });
         setContentView(root);
         open();
+    }
+
+    /** Some phones keep an app at 60 frames a second unless it asks for what the screen can do. Battery saver still has the last word. */
+    private void fluid() {
+        Display screen = Build.VERSION.SDK_INT >= 30 ? getDisplay() : getWindowManager().getDefaultDisplay();
+        if (screen == null) return;
+        Display.Mode now = screen.getMode();
+        float best = now.getRefreshRate();
+        for (Display.Mode m : screen.getSupportedModes()) {
+            if (m.getPhysicalWidth() == now.getPhysicalWidth() && m.getPhysicalHeight() == now.getPhysicalHeight()) best = Math.max(best, m.getRefreshRate());
+        }
+        WindowManager.LayoutParams p = getWindow().getAttributes();
+        p.preferredRefreshRate = best;
+        getWindow().setAttributes(p);
     }
 
     private void open() {

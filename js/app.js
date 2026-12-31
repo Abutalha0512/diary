@@ -226,12 +226,23 @@ async function reach(id, { date, mood }) {
   return e;
 }
 
+/** Notes where the book is; the function it returns lets the book slide from there to its new place instead of jumping. */
+function glide() {
+  const { el } = app.book;
+  const was = el.getBoundingClientRect().top;
+  return () => {
+    const by = was - el.getBoundingClientRect().top;
+    if (!calm() && Math.abs(by) > 1) el.animate([{ translate: `0 ${by}px` }, { translate: '0 0' }], { duration: 320, easing: 'cubic-bezier(.25,.6,.2,1)' });
+  };
+}
+
 /** A new page that starts with talking instead of typing. */
 app.speak = async () => { await app.write(null, { typing: false }); await startVoice(); };
 
 function begin(e, caret) {
   const sheet = live(e.id);
   if (!sheet || app.writing) return;
+  const settle = glide();
   const body = sheet.querySelector('.body');
   body.dataset.prompt = e.date === dayKey() ? promptFor(e.date) : 'What happened that day?';
   const w = { e, sheet, body, timer: 0, dirty: false, saving: null };
@@ -281,6 +292,7 @@ function begin(e, caret) {
   if (from?.closest('.body :is(p, h3, li, blockquote)')) { body.focus({ preventScroll: true }); const s = getSelection(); s.removeAllRanges(); s.addRange(caret); } else w.editor.focusEnd();
   empties();
   if (e.mood && e.fresh) mark();
+  settle();
 }
 
 const status = (text) => { const f = app.writing?.sheet.querySelector('.folio'); if (f) f.dataset.status = text; };
@@ -311,6 +323,7 @@ app.finishWriting = async () => {
   if (app.writing !== w) return;
   app.writing = null;
   w.editor.stop();
+  const settle = glide();
   w.body.blur();
   app.book.el.classList.remove('writing');
   $('fix').replaceChildren();
@@ -323,6 +336,7 @@ app.finishWriting = async () => {
     if (!e.fresh) await forget(e.id).catch(cannotSave);
   } else if (e.text) app.corrector?.absorb(e.text);
   if (app.master) { const at = app.book.at; bind(); app.book.show(key ? app.book.indexOf(key) : Math.min(at, app.book.indexOf('new'))); }
+  settle();
 };
 
 app.touchPage = (ev, id) => {
@@ -573,10 +587,19 @@ function bar() {
     return;
   }
   const { book } = app;
-  const a = book.at + 1, b = Math.min(book.at + book.step, book.pages.length);
-  el.replaceChildren(h('div.turns',
+  const a = book.heading + 1, b = Math.min(book.heading + book.step, book.pages.length);
+  const where = book.wide ? `Pages ${a}–${b} of ${book.pages.length}` : `${a} of ${book.pages.length}`;
+  const now = el.querySelector(book.wide ? '.turns.wide' : '.turns:not(.wide)');
+  if (now) { // already there: only what changed, so it doesn't rise again after every page
+    const [prev, text, next] = now.children;
+    prev.disabled = !book.can(-1);
+    text.textContent = where;
+    next.disabled = !book.can(1);
+    return;
+  }
+  el.replaceChildren(h(book.wide ? 'div.turns.wide' : 'div.turns',
     h('button.nav', { type: 'button', ariaLabel: 'Previous page', disabled: !book.can(-1), onclick: () => book.turn(-1) }, book.wide ? '← Previous' : '← Prev'),
-    h('span.where', book.wide ? `Pages ${a}–${b} of ${book.pages.length}` : `${a} of ${book.pages.length}`),
+    h('span.where', where),
     h('button.nav', { type: 'button', ariaLabel: 'Next page', disabled: !book.can(1), onclick: () => book.turn(1) }, 'Next →'),
     h('button.nav.write', { type: 'button', onclick: () => app.write() }, icon('pen'), 'Write')));
 }
@@ -589,8 +612,11 @@ document.addEventListener('selectionchange', () => app.writing && tools());
 
 const TABS = [['today', 'Today'], ['contents', 'Contents'], ['settings', 'Settings']];
 function tabs() {
-  const seen = new Set(app.book.visible().map((p) => (p.key === 'keeping' ? 'settings' : p.key)));
-  $('tabs').replaceChildren(...TABS.map(([key, name]) => h('button', { type: 'button', ariaCurrent: seen.has(key) ? 'page' : 'false', onclick: () => app.goTo(key) }, name)),
+  const seen = new Set(app.book.coming().map((p) => (p.key === 'keeping' ? 'settings' : p.key)));
+  const here = (key) => (seen.has(key) ? 'page' : 'false');
+  const old = $('tabs').children;
+  if (old.length) { TABS.forEach(([key], i) => { old[i].ariaCurrent = here(key); }); return; }
+  $('tabs').replaceChildren(...TABS.map(([key, name]) => h('button', { type: 'button', ariaCurrent: here(key), onclick: () => app.goTo(key) }, name)),
     h('button.latch', { type: 'button', ariaLabel: 'Lock the diary', title: 'Lock', onclick: () => app.lock() }, icon('lock')));
 }
 
@@ -617,9 +643,10 @@ app.enter = async () => {
   app.lastTouch = Date.now();
   app.hiddenAt = 0;
   bind();
+  app.book.show(0); // laid out under the cover first, so nothing holds the cover up once it moves
   if (!calm()) await sleep(380);
   $('plate').inert = true;
-  const opening = app.book.unseal(0);
+  const opening = app.book.unseal();
   bar();
   tabs();
   await opening;
@@ -629,12 +656,15 @@ app.enter = async () => {
   if (!lost) sweep();
 };
 
+const idle = () => new Promise((r) => { (globalThis.requestIdleCallback ?? setTimeout)(r, { timeout: 1500 }); });
+
 /** The word list is only needed for writing, so it loads after the book is open. */
 let wordList = null;
 async function readyWords() {
   try {
     wordList ||= await (await fetch(new URL('../data/words.txt', import.meta.url))).text();
   } catch { return; }
+  await idle(); // it takes a moment, so not while a page is moving
   if (!app.master) return;
   app.corrector = new Corrector(wordList);
   app.mine.words.forEach((w) => app.corrector.learn(w));
@@ -852,11 +882,17 @@ addEventListener('keydown', (e) => {
   else if (e.key === 'ArrowLeft' || e.key === 'PageUp') app.book.turn(-1);
 });
 
+let tall = visualViewport?.height;
 // Keep the page above the on-screen keyboard where the browser doesn't do it for us.
 visualViewport?.addEventListener('resize', () => {
   if (visualViewport.scale > 1.01) return; // zooming in, not typing
   document.documentElement.style.setProperty('--vh', app.writing ? `${Math.round(visualViewport.height)}px` : '');
-  if (app.writing) scrollTo(0, 0);
+  const lost = tall - visualViewport.height;
+  tall = visualViewport.height;
+  if (!app.writing) return;
+  scrollTo(0, 0);
+  // The tools come up together with the keyboard.
+  if (lost > 120 && !calm()) $('foot').animate([{ translate: '0 100%' }, { translate: '0 0' }], { duration: 260, easing: 'cubic-bezier(.2,.7,.2,1)' });
 });
 
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', dress);

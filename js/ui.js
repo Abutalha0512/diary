@@ -79,7 +79,7 @@ export function card(fill, { onclose } = {}) {
     let out;
     const close = (value) => { out = value; d.close(); };
     d.append(...[fill(close)].flat().filter(Boolean));
-    d.addEventListener('close', () => { d.remove(); onclose?.(); resolve(out); });
+    d.addEventListener('close', () => { setTimeout(() => d.remove(), 200); onclose?.(); resolve(out); }); // it fades out first
     d.addEventListener('click', (e) => { if (e.target === d) close(); });
     document.body.append(d);
     d.showModal();
